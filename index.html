@@ -459,6 +459,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('platplus')" id="tab-platplus"><span class="nav-icon">🏇</span>Plat+++</button>
     <button class="nav-btn" onclick="goTo('eloplat')" id="tab-eloplat"><span class="nav-icon">📈</span>ELO PLAT</button>
     <button class="nav-btn" onclick="goTo('dot')" id="tab-dot"><span class="nav-icon">💶</span>Dot</button>
+    <button class="nav-btn" onclick="goTo('eloattele')" id="tab-eloattele"><span class="nav-icon">🐎</span>ELO ATTELÉ</button>
   </nav>
 
   <div id="screens-wrapper">
@@ -611,6 +612,18 @@ input[readonly]{opacity:.5;cursor:default}
           Classement des chevaux par valeur<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Pour chaque course Plat du jour, du plus fort au moins fort</small>
           <button class="btn full" onclick="eloPlatCharge=false;chargerEloPlat(true)" style="margin-top:16px;font-size:11px">Charger ELO PLAT →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ELO ATTELÉ -->
+    <div class="screen" id="screen-eloattele">
+      <div id="eloattele-content">
+        <div class="empty">
+          <div class="empty-icon">🐎</div>
+          Classement des chevaux par valeur · Trot attelé<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Pour chaque course attelée du jour, du plus fort au moins fort</small>
+          <button class="btn full" onclick="eloAtteleCharge=false;chargerEloAttele(true)" style="margin-top:16px;font-size:11px">Charger ELO ATTELÉ →</button>
         </div>
       </div>
     </div>
@@ -859,7 +872,7 @@ async function fetchAPI(path, options = {}) {
   return r;
 }
 const LS_SAISIE = 'martengo_v3', LS_HIST = 'martengo_hist';
-const SCREENS = ['saisie','selections','analyse','conseil','grille','grillerecap','top2','bestsimple','safe','safeplat','safeplus','offensif','trio','trioall','pro','prosa','couple','gagnantplat','gagnanttrot','stats','placetrot','platconfiance','trotconfiance','ajouer','ajouersafe','platplus','eloplat','dot'];
+const SCREENS = ['saisie','selections','analyse','conseil','grille','grillerecap','top2','bestsimple','safe','safeplat','safeplus','offensif','trio','trioall','pro','prosa','couple','gagnantplat','gagnanttrot','stats','placetrot','platconfiance','trotconfiance','ajouer','ajouersafe','platplus','eloplat','dot','eloattele'];
 
 let chevaux = [], predictions = null, notesPMU = {}, notesPMUData = null;
 let currentDate = '', horseCounter = 0, apiPrete = false, currentScreen = 'saisie';
@@ -915,6 +928,7 @@ function goTo(screen) {
   if (screen === 'platplus') { chargerPlatPlus(); }
   if (screen === 'eloplat') { chargerEloPlat(); }
   if (screen === 'dot') { chargerDot(); }
+  if (screen === 'eloattele') { chargerEloAttele(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -3916,6 +3930,97 @@ async function chargerEloPlat(force) {
   }
 }
 
+// ── ELO ATTELÉ : pour chaque course de trot attelé, classement des partants par VALEUR (même principe qu'ELO PLAT, sans poids) ──
+// Valeur calculée cheval par cheval à partir de valeurs_attele.json (script Colab elo_attele_valeurs.py) : place corrigée du nombre de partants, niveau de la course (dotation), quantité d'historique, force Elo (qualité des adversaires battus).
+let eloAtteleCharge = false;
+let EA_VAL;   // undefined = pas encore chargé · null = fichier absent
+async function chargerValeursEA() {
+  if (EA_VAL !== undefined) return EA_VAL;
+  try { const r = await fetch('valeurs_attele.json?v=' + Date.now(), { cache: 'no-store' }); EA_VAL = r.ok ? await r.json() : null; } catch (e) { EA_VAL = null; }
+  return EA_VAL;
+}
+function _eaValeur(V, st, lnD, T) {
+  const c = V.coefs, K = c.k_prior;
+  const R = st[1], last = st[2];
+  const f = Math.pow(0.5, (T - V.t0) / c.hl);
+  const sw = st[3] * f, Spl = st[4] * f, Sg = st[5] * f, SL = st[6] * f, SgL = st[7] * f, den = sw + K;
+  const Reff = (last > -1e8) ? R * Math.pow(0.5, Math.min((T - last) / c.elo.demi_vie, 1000)) : 0;
+  const X = [Spl / den, Sg / den, (SL - lnD * sw) / den, (SgL - lnD * Sg) / den, Math.log1p(sw), Reff];
+  const a = X.map((x, i) => (x - c.mu[i]) / c.sd[i] * c.coef[i]);
+  return { v: a.reduce((p, q) => p + q, 0), place: a[0] + a[1] + a[4], niveau: a[2] + a[3], force: a[5] };
+}
+async function chargerEloAttele(force) {
+  if (eloAtteleCharge && !force) return;
+  const el = document.getElementById('eloattele-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement ELO ATTELÉ…</span></div>';
+  const inp = document.getElementById('ea-date');
+  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
+  const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  try {
+    const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+    if (!resp.ok) throw new Error('Programme indisponible');
+    const prog = await resp.json();
+    const courses = (prog.courses || []).filter(c => _grilleDiscDepuisProgramme(c.disc) === 'attele').map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, dist: c.dist }));
+    const res = {}; let loaded = 0;
+    const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement ELO ATTELÉ… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+    upd();
+    for (let i = 0; i < courses.length; i += 4) {
+      await Promise.all(courses.slice(i, i + 4).map(async co => {
+        try { const r = await fetch(`${API_URL_PRIMARY}/notes_pmu?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) res[`${co.r}-${co.c}`] = await r.json(); } catch (e) {}
+        loaded++; upd();
+      }));
+    }
+    const hdr = `<div class="dash-refresh"><span>🐎 ELO ATTELÉ · ${courses.length} courses</span>
+      <span><input type="date" id="ea-date" value="${dateIso}" onchange="eloAtteleCharge=false;chargerEloAttele(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
+      <button onclick="eloAtteleCharge=false;chargerEloAttele(true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>`;
+    if (!courses.length) { eloAtteleCharge = true; el.innerHTML = hdr + `<div class="empty"><div class="empty-icon">🐎</div>Aucune course attelée le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}</div>`; return; }
+    eloAtteleCharge = true;
+    const V = await chargerValeursEA();
+    const T = Date.parse(dateIso + 'T00:00:00Z') / 864e5;
+    const okV = V && V.chevaux && T >= V.t0;
+    const retard = okV ? Math.round(T - V.t0) : 0;
+    const byR = {}; for (const co of courses) (byR[co.r] = byR[co.r] || { lieu: co.lieu, courses: [] }).courses.push(co);
+    let nav = '', body = '', sansVal = 0;
+    for (const [rNum, rd] of Object.entries(byR)) {
+      let htmlR = '';
+      for (const co of rd.courses) {
+        const data = res[`${co.r}-${co.c}`];
+        if (!data || !data.chevaux) { htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span></div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`; continue; }
+        const chev = data.chevaux.slice();
+        const dot = chev.map(h => Number(h.prix_jour)).find(v => v > 0);
+        const ev = chev.map(h => {
+          let val = null;
+          if (okV && dot > 0) { const st = V.chevaux[_ppCle(h.nom)]; if (st) val = _eaValeur(V, st, Math.log(dot), T); }
+          return { h, val };
+        });
+        const avec = ev.filter(e => e.val).sort((a, b) => b.val.v - a.val.v || a.h.numero - b.h.numero);
+        const sans = ev.filter(e => !e.val).sort((a, b) => a.h.numero - b.h.numero);
+        let lst = '';
+        avec.forEach((e, i) => {
+          const v = e.val;
+          lst += `<details class="pp-hd ${i < 3 ? 'el-top' : ''}"><summary><span class="el-r">${i + 1}</span><span><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span></span><span class="el-v ${v.v >= 0 ? 'el-pos' : 'el-neg'}">${_ppV(v.v)}</span></summary><div class="pp-body"><div class="pp-h"><div class="pp-h-sub">Musique : <b>${e.h.musique || '—'}</b>${e.h.driver ? ' · ' + e.h.driver : ''}</div><div class="pp-h-sub">Détail de la valeur : place et historique <b>${_ppV(v.place)}</b> · niveau de la course <b>${_ppV(v.niveau)}</b> · force Elo <b>${_ppV(v.force)}</b></div></div></div></details>`;
+        });
+        if (sans.length) lst += `<div class="pp-h-sub pp-q" style="padding:8px 10px;border-top:1px solid var(--border)">Sans valeur (pas d'historique récent dans le fichier) : ${sans.map(e => `#${e.h.numero} ${e.h.nom || ''}`).join(' · ')}</div>`;
+        let note = '';
+        if (!avec.length) { sansVal++; note = `<div class="pp-h-sub pp-ko" style="margin-top:8px">Valeurs indisponibles pour cette course${dot > 0 ? '' : ' (dotation du jour inconnue)'}.</div>`; }
+        const chips = [co.dist ? co.dist + ' m' : '', dot > 0 ? Number(dot).toLocaleString('fr-FR') + ' €' : ''].filter(Boolean).map(t => `<span>${t}</span>`).join('');
+        htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px;margin-left:auto">${chev.length} partants</span></div><div class="pp-cond">${chips}</div>${lst}${note}</div>`;
+      }
+      nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();document.getElementById('ea-R${rNum}').scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.courses.length} c.</span></a>`;
+      body += `<section id="ea-R${rNum}" class="pp-reu"><div class="pp-reu-h"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu}</span><span class="pp-reu-c">${rd.courses.length} course${rd.courses.length > 1 ? 's' : ''}</span></div>${htmlR}</section>`;
+    }
+    const tst = V && V.test ? V.test : null;
+    const info = okV
+      ? `Valeur = note de chaque cheval calculée sur tout son historique attelé (place corrigée du nombre de partants, niveau de la course, force des adversaires battus ; export du ${(V.date_ref || '').split('-').reverse().join('/')}${retard > 3 ? ' — <b>export ancien de ' + retard + ' jours : relance le script Colab</b>' : ''}). 0 = cheval moyen ; +0,7 ≈ 2 × plus de chances. Mesure hors échantillon : ${tst && tst.gain != null ? 'gain de ' + String(tst.gain).replace('.', ',') + ' par course vs hasard' : 'non mesurée'}${tst && tst.apport_marche != null ? ' · apport au-delà du marché ' + String(tst.apport_marche).replace('.', ',') + ' (utile si > 0,003)' : ' · apport au-delà du marché non mesuré'}. Aucune cote n'entre dans la valeur. Pas de pastilles de fiabilité ici : leurs seuils n'ont été calibrés que sur le Plat.`
+      : (V && V.chevaux ? `Valeurs indisponibles : le fichier valeurs_attele.json est daté du ${(V.date_ref || '').split('-').reverse().join('/')}, plus récent que la date choisie.` : 'Valeurs indisponibles : fichier valeurs_attele.json absent (lance le script Colab elo_attele_valeurs.py et dépose le fichier à côté de index.html).');
+    el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details><div class="pp-nav">${nav}</div>${body}`;
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="eloAtteleCharge=false;chargerEloAttele(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
+  }
+}
+
 // ── DOT : pour chaque course Plat, les 7 derniers résultats de chaque cheval « place (dotation de la course) » + dotation de la course du jour ──
 let dotCharge = false;
 function _dotCourt(v) {   // 25000 → 25k · 12500 → 12,5k · 800 → 800
@@ -3947,7 +4052,7 @@ async function chargerDot(force) {
         try {
           if (co.disc === 'galop' && PP_JOUR && PP_JOUR.date === dateIso && PP_JOUR.res && PP_JOUR.res[k]) res[k] = PP_JOUR.res[k];   // déjà chargé par Plat+++ / ELO PLAT
           else {
-            const url = co.disc === 'galop' ? `${API_URL_PRIMARY}/plat_plus?date=${dateStr}&reunion=${co.r}&course=${co.c}` : `${API_URL_PRIMARY}/notes_pmu?date=${dateStr}&reunion=${co.r}&course=${co.c}`;
+            const url = `${API_URL_PRIMARY}/plat_plus?date=${dateStr}&reunion=${co.r}&course=${co.c}`;   // PMU « performances détaillées » : place + dotation de chaque course passée, pour toutes les disciplines
             const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (r.ok) res[k] = await r.json();
           }
         } catch (e) {}
@@ -3973,7 +4078,7 @@ async function chargerDot(force) {
         if (!data || !data.chevaux) { htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${lib}</span></div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`; continue; }
         const chev = (data.chevaux || []).slice().sort((a, b) => Number(a.numero) - Number(b.numero));
         let dotJourTxt = '', chips = '', lst = '';
-        if (co.disc === 'galop') {
+        {
           const c = data.course || {};
           const devise = (data.debug && data.debug.devise_approx) || (data._facDev && data._facDev !== 1);
           if (c.dotation) dotJourTxt = `${Number(c.dotation).toLocaleString('fr-FR')}${devise ? ' (unité PMU, ≠ €)' : ' €'}`;
@@ -3981,24 +4086,9 @@ async function chargerDot(force) {
           for (const h of chev) {
             const perfs = (h.perfs || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 7);   // du plus récent au plus ancien
             const cells = perfs.length ? perfs.map(x => {
-              const r = Number(x.rang); const rg = x.rang != null && x.rang !== '' && r > 0 ? r : '–';
+              const r = Number(x.rang); const st = String(x.statut || '').toUpperCase(); const rg = x.rang != null && x.rang !== '' && r > 0 ? r : (/DISQ/.test(st) ? 'D' : /ARRET/.test(st) ? 'A' : /TOMB/.test(st) ? 'T' : '–');
               const tip = `${x.date ? String(x.date).split('-').reverse().join('/') : '?'} · ${x.hippodrome || ''} · ${x.distance ? x.distance + ' m' : ''} · ${x.allocation ? Number(x.allocation).toLocaleString('fr-FR') : '?'}${x.nb_partants ? ' · ' + x.nb_partants + ' partants' : ''}`;
               return cell(rg, _dotCourt(x.allocation), tip, '');
-            }).join('') : '<span class="pp-q">1re sortie / pas d\'historique</span>';
-            lst += `<div style="padding:7px 10px;border-top:1px solid var(--border);font-family:'Space Mono',monospace;font-size:11px;line-height:1.7"><b>#${h.numero}</b> ${h.nom || ''}<div style="margin-top:2px">${cells}</div></div>`;
-          }
-        } else {
-          const pj = chev.map(h => Number(h.prix_jour)).find(v => v > 0);
-          if (pj) dotJourTxt = `${pj.toLocaleString('fr-FR')} €`;
-          chips = [co.dist ? co.dist + ' m' : '', lib].filter(Boolean).map(t => `<span>${t}</span>`).join('');
-          for (const h of chev) {
-            const clean = String(h.musique || '').replace(/\(\d+\)/g, '');
-            const toks = (clean.match(/[0-9DATRdatr][amphscAMPHSC]?/g) || []).slice(0, 7);       // musique : du plus récent au plus ancien
-            const nv = Array.isArray(h.niveaux_hist) ? [...h.niveaux_hist].reverse() : [];       // dotations : même ordre (récent → ancien), 6 au maximum
-            const cells = toks.length ? toks.map((t, i) => {
-              const c0 = t[0].toUpperCase(); const rg = c0 === '0' ? '0' : c0;
-              const v = nv[i];
-              return cell(rg, v != null ? _dotCourt(v) : '?', `Sortie n°${i + 1} (la plus récente = 1)${v != null ? ' · dotation ' + Number(v).toLocaleString('fr-FR') + ' €' : ' · dotation non fournie'}${t[1] ? ' · discipline ' + t[1] : ''}`, (t[1] || '').toLowerCase());
             }).join('') : '<span class="pp-q">1re sortie / pas d\'historique</span>';
             lst += `<div style="padding:7px 10px;border-top:1px solid var(--border);font-family:'Space Mono',monospace;font-size:11px;line-height:1.7"><b>#${h.numero}</b> ${h.nom || ''}<div style="margin-top:2px">${cells}</div></div>`;
           }
@@ -4009,7 +4099,7 @@ async function chargerDot(force) {
       nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();document.getElementById('dot-R${rNum}').scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.courses.length} c.</span></a>`;
       body += `<section id="dot-R${rNum}" class="pp-reu"><div class="pp-reu-h"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu}</span><span class="pp-reu-c">${rd.courses.length} course${rd.courses.length > 1 ? 's' : ''}</span></div>${htmlR}</section>`;
     }
-    el.innerHTML = hdr + `<div class="pp-h-sub" style="padding:6px 14px;font-size:10px;color:var(--text-dim)">Pour chaque cheval : place (dotation de la course) des 7 dernières sorties, de la plus récente à la plus ancienne · 25k = 25 000 € · place en doré = top 3 · « – » = non classé · D = disqualifié, A = arrêté, T = tombé · en Attelé / Monté la lettre a / m indique le type de course et seules les 6 dernières dotations sont fournies (la 7e affiche « ? »). Dotation de la course du jour à côté du nom de la course.</div><div class="pp-nav">${nav}</div>${body}`;
+    el.innerHTML = hdr + `<div class="pp-h-sub" style="padding:6px 14px;font-size:10px;color:var(--text-dim)">Pour chaque cheval : place (dotation de la course) des dernières sorties (5 au maximum), de la plus récente à la plus ancienne · 25k = 25 000 € · place en doré = top 3 · « – » = non classé · D = disqualifié, A = arrêté, T = tombé · la source (PMU) ne fournit que les 5 dernières sorties de chaque cheval. Dotation de la course du jour à côté du nom de la course.</div><div class="pp-nav">${nav}</div>${body}`;
   } catch (e) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="dotCharge=false;chargerDot(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }

@@ -3968,7 +3968,7 @@ async function chargerEloAttele(force) {
     upd();
     for (let i = 0; i < courses.length; i += 4) {
       await Promise.all(courses.slice(i, i + 4).map(async co => {
-        try { const r = await fetch(`${API_URL_PRIMARY}/notes_pmu?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) res[`${co.r}-${co.c}`] = await r.json(); } catch (e) {}
+        try { const r = await fetch(`${API_URL_PRIMARY}/plat_plus?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) res[`${co.r}-${co.c}`] = await r.json(); } catch (e) {}   // partants + dotation du jour (PMU)
         loaded++; upd();
       }));
     }
@@ -3989,7 +3989,8 @@ async function chargerEloAttele(force) {
         const data = res[`${co.r}-${co.c}`];
         if (!data || !data.chevaux) { htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span></div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`; continue; }
         const chev = data.chevaux.slice();
-        const dot = chev.map(h => Number(h.prix_jour)).find(v => v > 0);
+        const devise = data.debug && data.debug.devise_approx;
+        const dot = devise ? 0 : Number((data.course || {}).dotation);
         const ev = chev.map(h => {
           let val = null;
           if (okV && dot > 0) { const st = V.chevaux[_ppCle(h.nom)]; if (st) val = _eaValeur(V, st, Math.log(dot), T); }
@@ -4000,7 +4001,7 @@ async function chargerEloAttele(force) {
         let lst = '';
         avec.forEach((e, i) => {
           const v = e.val;
-          lst += `<details class="pp-hd ${i < 3 ? 'el-top' : ''}"><summary><span class="el-r">${i + 1}</span><span><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span></span><span class="el-v ${v.v >= 0 ? 'el-pos' : 'el-neg'}">${_ppV(v.v)}</span></summary><div class="pp-body"><div class="pp-h"><div class="pp-h-sub">Musique : <b>${e.h.musique || '—'}</b>${e.h.driver ? ' · ' + e.h.driver : ''}</div><div class="pp-h-sub">Détail de la valeur : place et historique <b>${_ppV(v.place)}</b> · niveau de la course <b>${_ppV(v.niveau)}</b> · force Elo <b>${_ppV(v.force)}</b></div></div></div></details>`;
+          lst += `<details class="pp-hd ${i < 3 ? 'el-top' : ''}"><summary><span class="el-r">${i + 1}</span><span><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span></span><span class="el-v ${v.v >= 0 ? 'el-pos' : 'el-neg'}">${_ppV(v.v)}</span></summary><div class="pp-body"><div class="pp-h"><div class="pp-h-sub">${e.h.driver ? 'Driver : <b>' + e.h.driver + '</b>' : ''}${e.h.entraineur ? ' · Entraîneur : ' + e.h.entraineur : ''}</div><div class="pp-h-sub">Détail de la valeur : place et historique <b>${_ppV(v.place)}</b> · niveau de la course <b>${_ppV(v.niveau)}</b> · force Elo <b>${_ppV(v.force)}</b></div></div></div></details>`;
         });
         if (sans.length) lst += `<div class="pp-h-sub pp-q" style="padding:8px 10px;border-top:1px solid var(--border)">Sans valeur (pas d'historique récent dans le fichier) : ${sans.map(e => `#${e.h.numero} ${e.h.nom || ''}`).join(' · ')}</div>`;
         let note = '';

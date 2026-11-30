@@ -458,6 +458,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('ajouersafe')" id="tab-ajouersafe"><span class="nav-icon">🛡️</span>À jouer Safe</button>
     <button class="nav-btn" onclick="goTo('platplus')" id="tab-platplus"><span class="nav-icon">🏇</span>Plat+++</button>
     <button class="nav-btn" onclick="goTo('eloplat')" id="tab-eloplat"><span class="nav-icon">📈</span>ELO PLAT</button>
+    <button class="nav-btn" onclick="goTo('dot')" id="tab-dot"><span class="nav-icon">💶</span>Dot</button>
   </nav>
 
   <div id="screens-wrapper">
@@ -610,6 +611,18 @@ input[readonly]{opacity:.5;cursor:default}
           Classement des chevaux par valeur<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Pour chaque course Plat du jour, du plus fort au moins fort</small>
           <button class="btn full" onclick="eloPlatCharge=false;chargerEloPlat(true)" style="margin-top:16px;font-size:11px">Charger ELO PLAT →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- DOT -->
+    <div class="screen" id="screen-dot">
+      <div id="dot-content">
+        <div class="empty">
+          <div class="empty-icon">💶</div>
+          7 derniers résultats de chaque cheval<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Place (dotation de la course) · dotation de la course du jour</small>
+          <button class="btn full" onclick="dotCharge=false;chargerDot(true)" style="margin-top:16px;font-size:11px">Charger Dot →</button>
         </div>
       </div>
     </div>
@@ -846,7 +859,7 @@ async function fetchAPI(path, options = {}) {
   return r;
 }
 const LS_SAISIE = 'martengo_v3', LS_HIST = 'martengo_hist';
-const SCREENS = ['saisie','selections','analyse','conseil','grille','grillerecap','top2','bestsimple','safe','safeplat','safeplus','offensif','trio','trioall','pro','prosa','couple','gagnantplat','gagnanttrot','stats','placetrot','platconfiance','trotconfiance','ajouer','ajouersafe','platplus','eloplat'];
+const SCREENS = ['saisie','selections','analyse','conseil','grille','grillerecap','top2','bestsimple','safe','safeplat','safeplus','offensif','trio','trioall','pro','prosa','couple','gagnantplat','gagnanttrot','stats','placetrot','platconfiance','trotconfiance','ajouer','ajouersafe','platplus','eloplat','dot'];
 
 let chevaux = [], predictions = null, notesPMU = {}, notesPMUData = null;
 let currentDate = '', horseCounter = 0, apiPrete = false, currentScreen = 'saisie';
@@ -901,6 +914,7 @@ function goTo(screen) {
   if (screen === 'top2') { chargerTop2(); }
   if (screen === 'platplus') { chargerPlatPlus(); }
   if (screen === 'eloplat') { chargerEloPlat(); }
+  if (screen === 'dot') { chargerDot(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -3899,6 +3913,79 @@ async function chargerEloPlat(force) {
     el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;color:var(--text-dim)">${info}</div></details><div class="pp-nav">${nav}</div>` + body;
   } catch (e) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="eloPlatCharge=false;chargerEloPlat(true)" style="margin-top:12px;font-size:10px">↺ Réessayer</button></div>`;
+  }
+}
+
+// ── DOT : pour chaque course Plat, les 7 derniers résultats de chaque cheval « place (dotation de la course) » + dotation de la course du jour ──
+let dotCharge = false;
+function _dotCourt(v) {   // 25000 → 25k · 12500 → 12,5k · 800 → 800
+  v = Number(v); if (!(v > 0)) return '?';
+  if (v >= 1000) { const k = Math.round(v / 100) / 10; return String(k).replace('.', ',') + 'k'; }
+  return String(Math.round(v));
+}
+async function chargerDot(force) {
+  if (dotCharge && !force) return;
+  const el = document.getElementById('dot-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Dot…</span></div>';
+  const inp = document.getElementById('dot-date');
+  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
+  const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  try {
+    let courses, res;
+    if (!force && PP_JOUR && PP_JOUR.date === dateIso) { courses = PP_JOUR.courses; res = PP_JOUR.res; }   // déjà chargé par Plat+++ / ELO PLAT
+    else {
+      const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+      if (!resp.ok) throw new Error('Programme indisponible');
+      const prog = await resp.json();
+      courses = (prog.courses || []).filter(c => c.disc === 'PLAT').map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure }));
+      res = {}; let loaded = 0;
+      const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement Dot… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+      upd();
+      for (let i = 0; i < courses.length; i += 4) {
+        await Promise.all(courses.slice(i, i + 4).map(async co => {
+          try { const r = await fetch(`${API_URL_PRIMARY}/plat_plus?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) res[`${co.r}-${co.c}`] = await r.json(); } catch (e) {}
+          loaded++; upd();
+        }));
+      }
+      PP_JOUR = { date: dateIso, courses, res };
+    }
+    const hdr = `<div class="dash-refresh"><span>💶 Dot · ${courses.length} courses</span>
+      <span><input type="date" id="dot-date" value="${dateIso}" onchange="dotCharge=false;chargerDot(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
+      <button onclick="dotCharge=false;chargerDot(true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>`;
+    if (!courses.length) { dotCharge = true; el.innerHTML = hdr + `<div class="empty"><div class="empty-icon">💶</div>Aucune course PLAT le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}</div>`; return; }
+    dotCharge = true;
+    const byR = {}; for (const co of courses) (byR[co.r] = byR[co.r] || { lieu: co.lieu, courses: [] }).courses.push(co);
+    let nav = '', body = '';
+    for (const [rNum, rd] of Object.entries(byR)) {
+      let htmlR = '';
+      for (const co of rd.courses) {
+        const data = res[`${co.r}-${co.c}`];
+        if (!data || !data.chevaux) { htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span></div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`; continue; }
+        const c = data.course || {};
+        const devise = (data.debug && data.debug.devise_approx) || (data._facDev && data._facDev !== 1);
+        const dotJour = c.dotation ? `<span class="pp-card-h" style="color:var(--gold);font-weight:700" title="Dotation de la course du jour">💶 ${Number(c.dotation).toLocaleString('fr-FR')}${devise ? ' (unité PMU, ≠ €)' : ' €'}</span>` : '';
+        const chips = [c.hippodrome, c.distance ? c.distance + ' m' : '', c.piste].filter(Boolean).map(t => `<span>${t}</span>`).join('');
+        const chev = (data.chevaux || []).slice().sort((a, b) => Number(a.numero) - Number(b.numero));
+        let lst = '';
+        for (const h of chev) {
+          const perfs = (h.perfs || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 7);   // du plus récent au plus ancien
+          const cells = perfs.length ? perfs.map(x => {
+            const r = Number(x.rang); const rg = x.rang != null && x.rang !== '' && r > 0 ? r : '–';
+            const tip = `${x.date ? String(x.date).split('-').reverse().join('/') : '?'} · ${x.hippodrome || ''} · ${x.distance ? x.distance + ' m' : ''} · ${x.allocation ? Number(x.allocation).toLocaleString('fr-FR') : '?'}${x.nb_partants ? ' · ' + x.nb_partants + ' partants' : ''}`;
+            return `<span title="${tip.replace(/"/g, '&quot;')}" style="white-space:nowrap;margin-right:8px"><b${rg !== '–' && rg <= 3 ? ' style="color:var(--gold)"' : ''}>${rg}</b><span style="color:var(--text-dim)">(${_dotCourt(x.allocation)})</span></span>`;
+          }).join('') : '<span class="pp-q">1re sortie / pas d\'historique</span>';
+          lst += `<div style="padding:7px 10px;border-top:1px solid var(--border);font-family:'Space Mono',monospace;font-size:11px;line-height:1.7"><b>#${h.numero}</b> ${h.nom || ''}<div style="margin-top:2px">${cells}</div></div>`;
+        }
+        htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span>${dotJour}<span class="pp-q" style="font-size:10px;margin-left:auto">${chev.length} partants</span></div><div class="pp-cond">${chips}</div>${lst}</div>`;
+      }
+      nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();document.getElementById('dot-R${rNum}').scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.courses.length} c.</span></a>`;
+      body += `<section id="dot-R${rNum}" class="pp-reu"><div class="pp-reu-h"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu}</span><span class="pp-reu-c">${rd.courses.length} course${rd.courses.length > 1 ? 's' : ''}</span></div>${htmlR}</section>`;
+    }
+    el.innerHTML = hdr + `<div class="pp-h-sub" style="padding:6px 14px;font-size:10px;color:var(--text-dim)">Pour chaque cheval : place (dotation de la course) des 7 dernières sorties, de la plus récente à la plus ancienne · 25k = 25 000 · place en doré = top 3 · « – » = non classé · touchez une sortie pour le détail. Dotation de la course du jour à côté du nom de la course.</div><div class="pp-nav">${nav}</div>${body}`;
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="dotCharge=false;chargerDot(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }
 }
 

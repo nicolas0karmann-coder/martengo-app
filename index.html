@@ -4047,13 +4047,14 @@ async function chargerPlace(force) {
     }
     const NIV = { faible: ['FAIBLE', 'var(--green)', 'var(--green-dim)'], moyen: ['MOYEN', 'var(--gold-lite)', 'var(--gold-dim)'], eleve: ['ÉLEVÉ', '#d46a6a', 'var(--red-dim)'] };
     const pc = x => Math.round(x * 100) + ' %';
-    const cartes = [], faibles = [];
-    courses.sort((a, b) => String(a.heure || '').localeCompare(String(b.heure || '')) || a.r - b.r || a.c - b.c).forEach(co => {
+    const byR = {}, faibles = [];
+    const pushC = (co, html) => (byR[co.r] = byR[co.r] || { lieu: co.lieu, d: co.d, items: [] }).items.push(html);
+    courses.sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
       const nomD = co.d === 'attele' ? 'attelé' : (co.d === 'monte' ? 'monté' : 'plat'), tag = `R${co.r}C${co.c}`;
       const data = res[`${co.r}-${co.c}`];
-      const head = `<span class="pp-card-c">${tag}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${co.lieu || ''} · ${nomD}</span>`;
+      const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${nomD}</span>`;
       if (!dispo[co.d]) return;
-      if (!data || !data.chevaux) { cartes.push(`<div class="pp-card"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`); return; }
+      if (!data || !data.chevaux) { pushC(co, `<div class="pp-card"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`); return; }
       let a;
       if (co.d === 'plat') {
         data._dateRef = dateIso;
@@ -4064,7 +4065,7 @@ async function chargerPlace(force) {
         const devise = data.debug && data.debug.devise_approx, dot = devise ? 0 : Number((data.course || {}).dotation);
         a = !(dot > 0) ? { ko: 'dotation du jour inconnue' } : _plAnalyse(data.chevaux, data.chevaux.map(h => { const st = V[co.d].chevaux[_ppCle(h.nom)]; return st ? _trotValeur(V[co.d], st, Math.log(dot), T, h).v : null; }), C[co.d], 6);
       }
-      if (a.ko) { cartes.push(`<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${a.ko}</div></div>`); return; }
+      if (a.ko) { pushC(co, `<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${a.ko}</div></div>`); return; }
       const T_ = C[co.d].test || {}, nv = NIV[a.niv], rt = T_[a.niv === 'eleve' ? 'eleve' : a.niv];
       const top = a.rk.slice(0, 3);
       if (a.niv === 'faible') faibles.push({ tag, heure: co.heure, h: top[0].h });
@@ -4072,14 +4073,19 @@ async function chargerPlace(force) {
       const risk = `<div class="pp-h-sub" style="padding:6px 10px;border-top:1px solid var(--border)">Risque <b style="color:${nv[1]}">${nv[0]}</b>${rt && rt.place != null ? ` : dans ce cas, le choix 1 est arrivé placé <b>${pc(rt.place)}</b> du temps (test, ${rt.n.toLocaleString('fr-FR')} courses)` : ''}.${a.niv === 'eleve' ? ' <b>→ course à passer.</b>' : ''}${a.n < 8 ? ' <span class="pp-q">Moins de 8 partants : seulement 2 places payées.</span>' : ''}</div>`;
       let pg = '';
       if (a.piege) { const f = a.piege.e, pt = T_.piege; pg = `<div class="pp-h-sub" style="padding:6px 10px;border-top:1px solid var(--border);color:#d46a6a">⚠️ Piège : <b>#${f.h.numero} ${f.h.nom || ''}</b> (favori du marché, cote ${Number(f.h.cote).toLocaleString('fr-FR')}) est seulement ${a.piege.rang}ᵉ pour le modèle${pt && pt.place != null && T_.favori ? ` — dans ce cas le favori finit placé ${pc(pt.place)} du temps, contre ${pc(T_.favori_ok.place)} quand le modèle l'approuve (test)` : ''}.</div>`; }
-      cartes.push(`<details class="pp-card dot-det"><summary><div class="pp-card-top"><span class="dot-arw">▸</span>${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${nv[1]};background:${nv[2]}">${a.niv === 'eleve' ? 'PASSER' : 'RISQUE ' + nv[0]}</span></div></summary><div style="padding-bottom:4px">${lignes}${risk}${pg}</div></details>`);
+      pushC(co, `<details class="pp-card dot-det"><summary><div class="pp-card-top"><span class="dot-arw">▸</span>${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${nv[1]};background:${nv[2]}">${a.niv === 'eleve' ? 'PASSER' : 'RISQUE ' + nv[0]}</span></div></summary><div style="padding-bottom:4px">${lignes}${risk}${pg}</div></details>`);
     });
+    let nav = '', body = '';
+    for (const [rNum, rd] of Object.entries(byR)) {
+      nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();document.getElementById('pl-R${rNum}').scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.items.length} c.</span></a>`;
+      body += `<section id="pl-R${rNum}" class="pp-reu"><div class="pp-reu-h"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu || ''}</span><span class="pp-reu-c">${rd.items.length} course${rd.items.length > 1 ? 's' : ''}</span></div>${rd.items.join('')}</section>`;
+    }
     const Ca = C.attele && C.attele.test, ref = Ca && Ca.choix1 ? Ca : null;
     const info = `Pour chaque course : les 3 chevaux les plus susceptibles de finir dans les places payées, classés <b>par le modèle seul (la cote n'entre jamais dans le choix)</b>. « ≈ x % placé » = probabilité estimée puis recalibrée sur l'historique. Le <b>niveau de risque</b> dépend de la probabilité de placé du choix 1 (seuils propres à chaque discipline, fixés sur l'apprentissage ; attelé : faible ≥ ${C.attele ? pc(C.attele.s_hi) : '55 %'}, élevé < ${C.attele ? pc(C.attele.s_lo) : '46 %'}). Le <b>piège</b> est le seul endroit où la cote est regardée : favori du marché que le modèle classe hors de son top 3.${ref ? ` Sur le test (attelé) : choix 1 placé ${pc(ref.choix1.place)}, choix 2 ${pc(ref.choix2.place)}, choix 3 ${pc(ref.choix3.place)}.` : ''}<br><br><b>À savoir :</b> jouer le placé sur ces choix reste à peu près à l'équilibre sans le dépasser (rendement mesuré légèrement négatif, même en risque faible) : c'est une aide pour ne pas jouer n'importe quelle course, pas une garantie de gain. <b>Discipline :</b> mise fixe, 1 à 3 paris par jour maximum, uniquement sur les courses à risque faible ; aucune course faible → on ne joue pas ; jamais de mise supplémentaire pour récupérer une perte. Monté : modèle non validé hors marché, à prendre avec plus de recul. Plat : courses de 8 partants et plus seulement (3 places payées).${manques.length ? '<br><br><b>Indisponible :</b> ' + manques.join(' · ') + '.' : ''}`;
     const resume = faibles.length
       ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--green-dim)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green);margin-bottom:4px">COURSES À RISQUE FAIBLE (${faibles.length}) · choix 1</div>${faibles.map(f => `<div style="font-size:12px"><span class="pp-q" style="font-size:10px">${f.heure || ''} ${f.tag}</span> · <b>#${f.h.numero}</b> ${f.h.nom || ''}</div>`).join('')}</div>`
       : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune course à risque faible : <b>on ne joue pas aujourd'hui</b>.</div>`;
-    el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details>` + resume + `<div style="display:flex;gap:8px;padding:6px 14px"><button onclick="document.querySelectorAll('#place-content details.dot-det').forEach(d=>d.open=true)" style="${btn}">Tout déplier</button><button onclick="document.querySelectorAll('#place-content details.dot-det').forEach(d=>d.open=false)" style="${btn}">Tout replier</button></div><div style="padding:0 0 20px">${cartes.join('') || '<div class="empty"><div class="empty-icon">🎗️</div>Aucune course de trot disponible ce jour-là</div>'}</div>`;
+    el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details>` + resume + `<div style="display:flex;gap:8px;padding:6px 14px"><button onclick="document.querySelectorAll('#place-content details.dot-det').forEach(d=>d.open=true)" style="${btn}">Tout déplier</button><button onclick="document.querySelectorAll('#place-content details.dot-det').forEach(d=>d.open=false)" style="${btn}">Tout replier</button></div><div class="pp-nav">${nav}</div><div style="padding:0 0 20px">${body || '<div class="empty"><div class="empty-icon">🎗️</div>Aucune course disponible ce jour-là</div>'}</div>`;
   } catch (e) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="placeCharge=false;chargerPlace(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }

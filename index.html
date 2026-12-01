@@ -648,7 +648,7 @@ input[readonly]{opacity:.5;cursor:default}
       <div id="place-content">
         <div class="empty">
           <div class="empty-icon">🎗️</div>
-          Simple placé · Trot<br>
+          Simple placé · Trot et Plat<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Choix 1, 2, 3, piège à éviter et niveau de risque pour chaque course</small>
           <button class="btn full" onclick="placeCharge=false;chargerPlace(true)" style="margin-top:16px;font-size:11px">Charger Placé →</button>
         </div>
@@ -3991,10 +3991,9 @@ function _plInterp(x, xs, ys) {
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
   return ys[lo] + (ys[hi] - ys[lo]) * (x - xs[lo]) / (xs[hi] - xs[lo]);
 }
-function _plAnalyse(chev, dot, V, C, T) {
-  if (!(dot > 0)) return { ko: 'dotation du jour inconnue' };
-  if (chev.length < 6) return { ko: 'moins de 6 partants (le modèle n\'a pas été calibré sur de si petits lots)' };
-  const ev = chev.map(h => { const st = V.chevaux[_ppCle(h.nom)]; return { h, v: st ? _trotValeur(V, st, Math.log(dot), T, h).v : null }; });
+function _plAnalyse(chev, vals, C, nMin) {
+  if (chev.length < nMin) return { ko: 'moins de ' + nMin + ' partants (le modèle n\'a pas été calibré sur de si petits lots)' };
+  const ev = chev.map((h, i) => ({ h, v: vals[i] }));
   const sans = ev.filter(e => e.v == null);
   if (sans.length > 1) return { ko: sans.length + ' partants sans historique : estimation trop fragile' };
   const vmin = Math.min(...ev.filter(e => e.v != null).map(e => e.v));
@@ -4025,8 +4024,8 @@ async function chargerPlace(force) {
     const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
     if (!resp.ok) throw new Error('Programme indisponible');
     const prog = await resp.json();
-    const DISCS = [['attele', 'attelé'], ['monte', 'monté']];
-    const courses = (prog.courses || []).map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, d: _grilleDiscDepuisProgramme(c.disc) })).filter(c => c.d === 'attele' || c.d === 'monte');
+    const DISCS = [['attele', 'attelé'], ['monte', 'monté'], ['plat', 'plat']];
+    const courses = (prog.courses || []).map(c => { const g = _grilleDiscDepuisProgramme(c.disc); return { r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, d: g === 'galop' ? 'plat' : g }; }).filter(c => c.d === 'attele' || c.d === 'monte' || c.d === 'plat');
     const res = {}; let loaded = 0;
     const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement Placé… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
     upd();
@@ -4037,10 +4036,10 @@ async function chargerPlace(force) {
       }));
     }
     placeCharge = true;
-    const hdr = `<div class="dash-refresh"><span>🎗️ Placé · ${courses.length} courses trot</span><span><input type="date" id="pl-date" value="${dateIso}" onchange="placeCharge=false;chargerPlace(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="placeCharge=false;chargerPlace(true)" style="${btn}">↺</button></span></div>`;
+    const hdr = `<div class="dash-refresh"><span>🎗️ Placé · ${courses.length} courses</span><span><input type="date" id="pl-date" value="${dateIso}" onchange="placeCharge=false;chargerPlace(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="placeCharge=false;chargerPlace(true)" style="${btn}">↺</button></span></div>`;
     const V = {}, C = {};
-    V.attele = await chargerValeursEA(); V.monte = await chargerValeursEM();
-    C.attele = await chargerCalPlace('attele'); C.monte = await chargerCalPlace('monte');
+    V.attele = await chargerValeursEA(); V.monte = await chargerValeursEM(); V.plat = await chargerValeursPP();
+    C.attele = await chargerCalPlace('attele'); C.monte = await chargerCalPlace('monte'); C.plat = await chargerCalPlace('plat');
     const dispo = {}; const manques = [];
     for (const [d, nom] of DISCS) {
       dispo[d] = !!(V[d] && V[d].chevaux && T >= V[d].t0 && C[d]);
@@ -4050,13 +4049,21 @@ async function chargerPlace(force) {
     const pc = x => Math.round(x * 100) + ' %';
     const cartes = [], faibles = [];
     courses.sort((a, b) => String(a.heure || '').localeCompare(String(b.heure || '')) || a.r - b.r || a.c - b.c).forEach(co => {
-      const nomD = co.d === 'attele' ? 'attelé' : 'monté', tag = `R${co.r}C${co.c}`;
+      const nomD = co.d === 'attele' ? 'attelé' : (co.d === 'monte' ? 'monté' : 'plat'), tag = `R${co.r}C${co.c}`;
       const data = res[`${co.r}-${co.c}`];
       const head = `<span class="pp-card-c">${tag}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${co.lieu || ''} · ${nomD}</span>`;
       if (!dispo[co.d]) return;
       if (!data || !data.chevaux) { cartes.push(`<div class="pp-card"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`); return; }
-      const devise = data.debug && data.debug.devise_approx, dot = devise ? 0 : Number((data.course || {}).dotation);
-      const a = _plAnalyse(data.chevaux, dot, V[co.d], C[co.d], T);
+      let a;
+      if (co.d === 'plat') {
+        data._dateRef = dateIso;
+        const evp = platPlusEvaluer(data); _ppAttacherValeurs(evp, data);
+        const devisep = (data.debug && data.debug.devise_approx) || (data._facDev && data._facDev !== 1);
+        a = devisep ? { ko: 'dotation en devise étrangère : valeurs non comparables' } : _plAnalyse(data.chevaux, evp.map(e => e.val ? e.val.v : null), C.plat, 8);
+      } else {
+        const devise = data.debug && data.debug.devise_approx, dot = devise ? 0 : Number((data.course || {}).dotation);
+        a = !(dot > 0) ? { ko: 'dotation du jour inconnue' } : _plAnalyse(data.chevaux, data.chevaux.map(h => { const st = V[co.d].chevaux[_ppCle(h.nom)]; return st ? _trotValeur(V[co.d], st, Math.log(dot), T, h).v : null; }), C[co.d], 6);
+      }
       if (a.ko) { cartes.push(`<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${a.ko}</div></div>`); return; }
       const T_ = C[co.d].test || {}, nv = NIV[a.niv], rt = T_[a.niv === 'eleve' ? 'eleve' : a.niv];
       const top = a.rk.slice(0, 3);
@@ -4068,7 +4075,7 @@ async function chargerPlace(force) {
       cartes.push(`<details class="pp-card dot-det"><summary><div class="pp-card-top"><span class="dot-arw">▸</span>${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${nv[1]};background:${nv[2]}">${a.niv === 'eleve' ? 'PASSER' : 'RISQUE ' + nv[0]}</span></div></summary><div style="padding-bottom:4px">${lignes}${risk}${pg}</div></details>`);
     });
     const Ca = C.attele && C.attele.test, ref = Ca && Ca.choix1 ? Ca : null;
-    const info = `Pour chaque course : les 3 chevaux les plus susceptibles de finir dans les places payées, classés <b>par le modèle seul (la cote n'entre jamais dans le choix)</b>. « ≈ x % placé » = probabilité estimée puis recalibrée sur l'historique. Le <b>niveau de risque</b> dépend de la probabilité de placé du choix 1 (seuils fixés sur l'apprentissage : faible ≥ ${C.attele ? pc(C.attele.s_hi) : '55 %'}, élevé < ${C.attele ? pc(C.attele.s_lo) : '46 %'}). Le <b>piège</b> est le seul endroit où la cote est regardée : favori du marché que le modèle classe hors de son top 3.${ref ? ` Sur le test (attelé) : choix 1 placé ${pc(ref.choix1.place)}, choix 2 ${pc(ref.choix2.place)}, choix 3 ${pc(ref.choix3.place)}.` : ''}<br><br><b>À savoir :</b> jouer le placé sur ces choix reste à peu près à l'équilibre sans le dépasser (rendement mesuré légèrement négatif, même en risque faible) : c'est une aide pour ne pas jouer n'importe quelle course, pas une garantie de gain. <b>Discipline :</b> mise fixe, 1 à 3 paris par jour maximum, uniquement sur les courses à risque faible ; aucune course faible → on ne joue pas ; jamais de mise supplémentaire pour récupérer une perte. Monté : modèle non validé hors marché, à prendre avec plus de recul.${manques.length ? '<br><br><b>Indisponible :</b> ' + manques.join(' · ') + '.' : ''}`;
+    const info = `Pour chaque course : les 3 chevaux les plus susceptibles de finir dans les places payées, classés <b>par le modèle seul (la cote n'entre jamais dans le choix)</b>. « ≈ x % placé » = probabilité estimée puis recalibrée sur l'historique. Le <b>niveau de risque</b> dépend de la probabilité de placé du choix 1 (seuils propres à chaque discipline, fixés sur l'apprentissage ; attelé : faible ≥ ${C.attele ? pc(C.attele.s_hi) : '55 %'}, élevé < ${C.attele ? pc(C.attele.s_lo) : '46 %'}). Le <b>piège</b> est le seul endroit où la cote est regardée : favori du marché que le modèle classe hors de son top 3.${ref ? ` Sur le test (attelé) : choix 1 placé ${pc(ref.choix1.place)}, choix 2 ${pc(ref.choix2.place)}, choix 3 ${pc(ref.choix3.place)}.` : ''}<br><br><b>À savoir :</b> jouer le placé sur ces choix reste à peu près à l'équilibre sans le dépasser (rendement mesuré légèrement négatif, même en risque faible) : c'est une aide pour ne pas jouer n'importe quelle course, pas une garantie de gain. <b>Discipline :</b> mise fixe, 1 à 3 paris par jour maximum, uniquement sur les courses à risque faible ; aucune course faible → on ne joue pas ; jamais de mise supplémentaire pour récupérer une perte. Monté : modèle non validé hors marché, à prendre avec plus de recul. Plat : courses de 8 partants et plus seulement (3 places payées).${manques.length ? '<br><br><b>Indisponible :</b> ' + manques.join(' · ') + '.' : ''}`;
     const resume = faibles.length
       ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--green-dim)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green);margin-bottom:4px">COURSES À RISQUE FAIBLE (${faibles.length}) · choix 1</div>${faibles.map(f => `<div style="font-size:12px"><span class="pp-q" style="font-size:10px">${f.heure || ''} ${f.tag}</span> · <b>#${f.h.numero}</b> ${f.h.nom || ''}</div>`).join('')}</div>`
       : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune course à risque faible : <b>on ne joue pas aujourd'hui</b>.</div>`;

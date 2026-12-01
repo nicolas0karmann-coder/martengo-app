@@ -462,6 +462,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('dot')" id="tab-dot"><span class="nav-icon">💶</span>Dot</button>
     <button class="nav-btn" onclick="goTo('eloattele')" id="tab-eloattele"><span class="nav-icon">🐎</span>ELO ATTELÉ</button>
     <button class="nav-btn" onclick="goTo('elomonte')" id="tab-elomonte"><span class="nav-icon">🏇</span>ELO MONTÉ</button>
+    <button class="nav-btn" onclick="goTo('amiser')" id="tab-amiser"><span class="nav-icon">🎲</span>A miser</button>
   </nav>
 
   <div id="screens-wrapper">
@@ -650,6 +651,17 @@ input[readonly]{opacity:.5;cursor:default}
           7 derniers résultats de chaque cheval<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Plat, attelé et monté · place (dotation de la course) · dotation du jour</small>
           <button class="btn full" onclick="dotCharge=false;chargerDot(true)" style="margin-top:16px;font-size:11px">Charger Dot →</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen" id="screen-amiser">
+      <div id="amiser-content">
+        <div class="empty">
+          <div class="empty-icon">🎲</div>
+          4 chevaux par course : favori · ELO · outsider · surprise<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Plat, attelé et monté</small>
+          <button class="btn full" onclick="aMiserCharge=false;chargerAMiser(true)" style="margin-top:16px;font-size:11px">Charger A miser →</button>
         </div>
       </div>
     </div>
@@ -886,7 +898,7 @@ async function fetchAPI(path, options = {}) {
   return r;
 }
 const LS_SAISIE = 'martengo_v3', LS_HIST = 'martengo_hist';
-const SCREENS = ['saisie','selections','analyse','conseil','grille','grillerecap','top2','bestsimple','safe','safeplat','safeplus','offensif','trio','trioall','pro','prosa','couple','gagnantplat','gagnanttrot','stats','placetrot','platconfiance','trotconfiance','ajouer','ajouersafe','platplus','eloplat','dot','eloattele','elomonte'];
+const SCREENS = ['saisie','selections','analyse','conseil','grille','grillerecap','top2','bestsimple','safe','safeplat','safeplus','offensif','trio','trioall','pro','prosa','couple','gagnantplat','gagnanttrot','stats','placetrot','platconfiance','trotconfiance','ajouer','ajouersafe','platplus','eloplat','dot','eloattele','elomonte','amiser'];
 
 let chevaux = [], predictions = null, notesPMU = {}, notesPMUData = null;
 let currentDate = '', horseCounter = 0, apiPrete = false, currentScreen = 'saisie';
@@ -944,6 +956,7 @@ function goTo(screen) {
   if (screen === 'dot') { chargerDot(); }
   if (screen === 'eloattele') { chargerEloAttele(); }
   if (screen === 'elomonte') { chargerEloMonte(); }
+  if (screen === 'amiser') { chargerAMiser(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -4141,6 +4154,105 @@ function _dotCourt(v) {   // 25000 → 25k · 12500 → 12,5k · 800 → 800
   if (v >= 1000) { const k = Math.round(v / 100) / 10; return String(k).replace('.', ',') + 'k'; }
   return String(Math.round(v));
 }
+// ══════════ A MISER : 4 chevaux par course (Plat, attelé, monté) ══════════
+// 1 FAVORI = n°1 du modèle (même classement que Top 2 / Conseil) · 2 = n°1 de l'ELO s'il est différent du favori, sinon le 2e du modèle
+// 3 OUTSIDER = premier du classement combiné (moyenne du rang modèle et du rang ELO) avec une cote > 15 · 4 SURPRISE = premier du classement combiné avec une cote > 30.
+// Sélection mécanique, sans test de rentabilité : le modèle et l'ELO n'apportent rien au-delà de la cote dans les mesures faites jusqu'ici.
+let aMiserCharge = false;
+const AM_COTE_OUT = 15, AM_COTE_SUR = 30;
+function _amClasseModele(data, disc) {
+  const l = [...(data.chevaux || [])].filter(h => h.proba_win !== undefined && h.proba_win !== null);
+  if (disc === 'monte') l.sort((a, b) => b.proba_win - a.proba_win || a.numero - b.numero);
+  else l.sort((a, b) => (b.note_pmu !== a.note_pmu) ? b.note_pmu - a.note_pmu : ((b.score_brut ?? -1e9) !== (a.score_brut ?? -1e9)) ? (b.score_brut ?? -1e9) - (a.score_brut ?? -1e9) : (b.proba_pmu || 0) - (a.proba_pmu || 0) || a.numero - b.numero);
+  return l;
+}
+function _amSelection(modele, elo, cotes) {
+  // modele : [{numero, nom}] trié ; elo : [{numero}] trié (peut être vide) ; cotes : {numero: cote}
+  const n = modele.length, rM = {}, rE = {}; modele.forEach((h, i) => rM[h.numero] = i + 1); elo.forEach((h, i) => rE[h.numero] = i + 1);
+  const comb = h => (rM[h.numero] + (rE[h.numero] ?? (n + 1) / 2)) / 2;
+  const choix = [], pris = new Set();
+  const ajouter = (role, h, note) => { choix.push({ role, h, note, cote: cotes[h.numero], rM: rM[h.numero], rE: rE[h.numero] }); pris.add(h.numero); };
+  if (!modele.length) return choix;
+  ajouter('FAVORI', modele[0], 'n°1 du modèle');
+  if (elo.length && elo[0].numero !== modele[0].numero) { const h = modele.find(x => x.numero === elo[0].numero); if (h) ajouter('ELO', h, 'n°1 de l\'ELO'); }
+  if (choix.length < 2 && modele[1]) ajouter('2e MODÈLE', modele[1], elo.length ? 'ELO = favori du modèle → 2e du modèle' : 'ELO indisponible → 2e du modèle');
+  const ordre = [...modele].sort((a, b) => comb(a) - comb(b) || rM[a.numero] - rM[b.numero]);
+  const cand = (seuil) => ordre.find(h => !pris.has(h.numero) && Number(cotes[h.numero]) > seuil);
+  const o = cand(AM_COTE_OUT); if (o) ajouter('OUTSIDER', o, 'cote > ' + AM_COTE_OUT);
+  const su = cand(AM_COTE_SUR); if (su) ajouter('SURPRISE', su, 'cote > ' + AM_COTE_SUR);
+  return choix;
+}
+async function chargerAMiser(force) {
+  if (aMiserCharge && !force) return;
+  const el = document.getElementById('amiser-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement A miser…</span></div>';
+  const inp = document.getElementById('am-date');
+  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
+  const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  try {
+    const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+    if (!resp.ok) throw new Error('Programme indisponible');
+    const prog = await resp.json();
+    const courses = (prog.courses || []).map(c => { const g = _grilleDiscDepuisProgramme(c.disc); const d = (g === 'galop' && String(c.disc).toUpperCase().includes('PLAT')) ? 'plat' : (g === 'attele' || g === 'monte') ? g : null; return d ? { r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, dist: c.dist, d } : null; }).filter(Boolean);
+    const res = {}; let loaded = 0;
+    const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement A miser… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+    upd();
+    for (let i = 0; i < courses.length; i += 3) {
+      await Promise.all(courses.slice(i, i + 3).map(async co => {
+        const get = async u => { try { const r = await fetch(u, { signal: AbortSignal.timeout(30000) }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
+        const [nm, pp] = await Promise.all([get(`${API_URL_PRIMARY}/notes_pmu?date=${dateStr}&reunion=${co.r}&course=${co.c}`), get(`${API_URL_PRIMARY}/plat_plus?date=${dateStr}&reunion=${co.r}&course=${co.c}`)]);
+        res[`${co.r}-${co.c}`] = { nm, pp }; loaded++; upd();
+      }));
+    }
+    aMiserCharge = true;
+    await chargerValeursPP(); const VEA = await chargerValeursEA(), VEM = await chargerValeursEM();
+    const T = Date.parse(dateIso + 'T00:00:00Z') / 864e5;
+    const hdr = `<div class="dash-refresh"><span>🎲 A miser · ${courses.length} courses</span>
+      <span><input type="date" id="am-date" value="${dateIso}" onchange="aMiserCharge=false;chargerAMiser(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
+      <button onclick="aMiserCharge=false;chargerAMiser(true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>`;
+    if (!courses.length) { el.innerHTML = hdr + `<div class="empty"><div class="empty-icon">🎲</div>Aucune course (Plat, attelé, monté) le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}</div>`; return; }
+    const ICO = { plat: '🏇 Plat', attele: '🐎 Attelé', monte: '🏇 Monté' }, COL = { 'FAVORI': 'var(--gold-lite)', 'ELO': '#5aa0d8', '2e MODÈLE': '#5aa0d8', 'OUTSIDER': '#d9803a', 'SURPRISE': '#b070d0' };
+    const byR = {}; for (const co of courses) (byR[co.r] = byR[co.r] || { lieu: co.lieu, courses: [] }).courses.push(co);
+    let nav = '', body = '', total = 0, sansElo = 0;
+    for (const [rNum, rd] of Object.entries(byR)) {
+      let htmlR = '';
+      for (const co of rd.courses) {
+        const x = res[`${co.r}-${co.c}`] || {};
+        const modele = x.nm ? _amClasseModele(x.nm, co.d) : [];
+        const cotes = {}; (x.pp && x.pp.chevaux || []).forEach(h => { if (h.cote != null) cotes[h.numero] = Number(h.cote); }); (x.nm && x.nm.chevaux || []).forEach(h => { if (h.cote != null && isFinite(Number(h.cote))) cotes[h.numero] = Number(h.cote); });
+        let elo = [];
+        const pp = x.pp;
+        if (pp && pp.chevaux) {
+          const devise = pp.debug && pp.debug.devise_approx, dot = devise ? 0 : Number((pp.course || {}).dotation);
+          if (co.d === 'plat') {
+            try { pp._dateRef = dateIso; const ev = platPlusEvaluer(pp); _ppAttacherValeurs(ev, pp); elo = ev.filter(e => e.val).sort((a, b) => b.val.v - a.val.v || a.numero - b.numero).map(e => ({ numero: e.numero })); } catch (e) {}
+          } else {
+            const V = co.d === 'attele' ? VEA : VEM, f = co.d === 'attele' ? _eaValeur : _emValeur;
+            if (V && V.chevaux && T >= V.t0 && dot > 0) elo = pp.chevaux.map(h => { const st = V.chevaux[_ppCle(h.nom)]; return st ? { numero: h.numero, v: f(V, st, Math.log(dot), T, h).v } : null; }).filter(Boolean).sort((a, b) => b.v - a.v || a.numero - b.numero);
+          }
+        }
+        if (!elo.length) sansElo++;
+        const nomDe = {}; (x.nm && x.nm.chevaux || []).forEach(h => nomDe[h.numero] = h.nom); (pp && pp.chevaux || []).forEach(h => { if (!nomDe[h.numero]) nomDe[h.numero] = h.nom; });
+        const ch = _amSelection(modele.map(h => ({ numero: h.numero, nom: h.nom || nomDe[h.numero] })), elo, cotes);
+        total += ch.length;
+        const lignes = ch.length ? ch.map(c => `<div style="display:flex;align-items:center;gap:8px;padding:5px 10px;border-top:1px solid var(--border);font-size:12px"><span style="min-width:74px;font-family:'Space Mono',monospace;font-size:9px;font-weight:700;color:${COL[c.role] || 'var(--text)'}">${c.role}</span><span style="flex:1"><b>#${c.h.numero}</b> ${c.h.nom || nomDe[c.h.numero] || ''}</span><span class="pp-q" style="font-size:10px;white-space:nowrap">${c.cote != null ? 'cote ' + String(c.cote).replace('.', ',') : 'cote ?'} · mod. ${c.rM}${c.rE ? ' · ELO ' + c.rE : ''}</span></div>`).join('')
+          : '<div class="pp-q" style="padding:8px 10px">Modèle indisponible pour cette course</div>';
+        const manque = ch.length && !ch.some(c => c.role === 'OUTSIDER') ? '<div class="pp-q" style="padding:4px 10px;font-size:10px">Pas d\'outsider (aucun cheval avec une cote > ' + AM_COTE_OUT + ')</div>' : '';
+        const manqueS = ch.length && !ch.some(c => c.role === 'SURPRISE') ? '<div class="pp-q" style="padding:4px 10px;font-size:10px">Pas de surprise (aucun cheval avec une cote > ' + AM_COTE_SUR + ')</div>' : '';
+        htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px;margin-left:auto">${ICO[co.d]}${co.dist ? ' · ' + co.dist + ' m' : ''} · ${modele.length} partants${elo.length ? '' : ' · ELO indisp.'}</span></div>${lignes}${manque}${manqueS}</div>`;
+      }
+      nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();document.getElementById('am-R${rNum}').scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.courses.length} c.</span></a>`;
+      body += `<section id="am-R${rNum}" class="pp-reu"><div class="pp-reu-h"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu}</span><span class="pp-reu-c">${rd.courses.length} course${rd.courses.length > 1 ? 's' : ''}</span></div>${htmlR}</section>`;
+    }
+    const info = `<b>FAVORI</b> : n°1 du modèle (même classement que Top 2 et Conseil). <b>ELO</b> : n°1 du classement ELO de la discipline s'il est différent du favori, sinon le 2e du modèle. <b>OUTSIDER</b> : le mieux classé (moyenne du rang modèle et du rang ELO) parmi ceux dont la cote est supérieure à ${AM_COTE_OUT}. <b>SURPRISE</b> : idem avec une cote supérieure à ${AM_COTE_SUR}. Un cheval n'apparaît qu'une fois par course. Sélection mécanique : dans les mesures faites, le modèle et l'ELO n'apportent rien au-delà de la cote, donc ce n'est pas un avantage prouvé sur le marché. La cote sert uniquement à choisir l'outsider et la surprise.${sansElo ? ' <b>' + sansElo + ' course(s) sans ELO</b> (fichier de valeurs absent, trop ancien ou course hors historique) : l\'outsider et la surprise sont alors choisis sur le modèle seul.' : ''}`;
+    el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details><div class="pp-nav">${nav}</div>${body}`;
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="aMiserCharge=false;chargerAMiser(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
+  }
+}
+
 async function chargerDot(force) {
   if (dotCharge && !force) return;
   const el = document.getElementById('dot-content');

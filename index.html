@@ -3954,16 +3954,26 @@ async function chargerValeursEA() {
   try { const r = await fetch('valeurs_attele.json?v=' + Date.now(), { cache: 'no-store' }); EA_VAL = r.ok ? await r.json() : null; } catch (e) { EA_VAL = null; }
   return EA_VAL;
 }
-function _eaValeur(V, st, lnD, T) {
+function _trotValeur(V, st, lnD, T, ch) {
   const c = V.coefs, K = c.k_prior;
   const R = st[1], last = st[2];
   const f = Math.pow(0.5, (T - V.t0) / c.hl);
   const sw = st[3] * f, Spl = st[4] * f, Sg = st[5] * f, SL = st[6] * f, SgL = st[7] * f, den = sw + K;
   const Reff = (last > -1e8) ? R * Math.pow(0.5, Math.min((T - last) / c.elo.demi_vie, 1000)) : 0;
-  const X = [Spl / den, Sg / den, (SL - lnD * sw) / den, (SgL - lnD * Sg) / den, Math.log1p(sw), Reff];
+  if (!(V.version >= 2)) {   // ancien format (6 variables)
+    const X = [Spl / den, Sg / den, (SL - lnD * sw) / den, (SgL - lnD * Sg) / den, Math.log1p(sw), Reff];
+    const a = X.map((x, i) => (x - c.mu[i]) / c.sd[i] * c.coef[i]);
+    return { v: a.reduce((p, q) => p + q, 0), place: a[0] + a[1] + a[4], niveau: a[2] + a[3], force: a[5], v2: false };
+  }
+  const exc = (tab, nom) => { const e = tab && tab[_ppCle(nom)]; return e ? e[0] / (e[1] + c.k_drv) : 0; };
+  const rep = Math.max(0, T - last), age = (ch && Number(ch.age) > 0) ? Number(ch.age) : c.age_med, a2 = c.has_age ? age - 6 : 0;
+  const X = [Sg / den, (SL - lnD * sw) / den, exc(V.drivers, ch && ch.driver), exc(V.entraineurs, ch && ch.entraineur),
+             Math.log1p(Math.min(rep, 365)), 0, rep > 90 ? 1 : 0, a2, a2 * a2, Reff];
   const a = X.map((x, i) => (x - c.mu[i]) / c.sd[i] * c.coef[i]);
-  return { v: a.reduce((p, q) => p + q, 0), place: a[0] + a[1] + a[4], niveau: a[2] + a[3], force: a[5] };
+  const dK = V.drivers && ch && V.drivers[_ppCle(ch.driver)] ? 1 : 0, eK = V.entraineurs && ch && V.entraineurs[_ppCle(ch.entraineur)] ? 1 : 0;
+  return { v: a.reduce((p, q) => p + q, 0), place: a[0], niveau: a[1], equipe: a[2] + a[3], forme: a[4] + a[5] + a[6] + a[7] + a[8], force: a[9], v2: true, dK, eK };
 }
+function _eaValeur(V, st, lnD, T, ch) { return _trotValeur(V, st, lnD, T, ch); }
 async function chargerEloAttele(force) {
   if (eloAtteleCharge && !force) return;
   const el = document.getElementById('eloattele-content');
@@ -4010,7 +4020,7 @@ async function chargerEloAttele(force) {
         const dot = devise ? 0 : Number((data.course || {}).dotation);
         const ev = chev.map(h => {
           let val = null;
-          if (okV && dot > 0) { const st = V.chevaux[_ppCle(h.nom)]; if (st) val = _eaValeur(V, st, Math.log(dot), T); }
+          if (okV && dot > 0) { const st = V.chevaux[_ppCle(h.nom)]; if (st) val = _eaValeur(V, st, Math.log(dot), T, h); }
           return { h, val };
         });
         const avec = ev.filter(e => e.val).sort((a, b) => b.val.v - a.val.v || a.h.numero - b.h.numero);
@@ -4018,7 +4028,7 @@ async function chargerEloAttele(force) {
         let lst = '';
         avec.forEach((e, i) => {
           const v = e.val;
-          lst += `<details class="pp-hd ${i < 3 ? 'el-top' : ''}"><summary><span class="el-r">${i + 1}</span><span><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span></span><span class="el-v ${v.v >= 0 ? 'el-pos' : 'el-neg'}">${_ppV(v.v)}</span></summary><div class="pp-body"><div class="pp-h"><div class="pp-h-sub">${e.h.driver ? 'Driver : <b>' + e.h.driver + '</b>' : ''}${e.h.entraineur ? ' · Entraîneur : ' + e.h.entraineur : ''}</div><div class="pp-h-sub">Détail de la valeur : place et historique <b>${_ppV(v.place)}</b> · niveau de la course <b>${_ppV(v.niveau)}</b> · force Elo <b>${_ppV(v.force)}</b></div></div></div></details>`;
+          lst += `<details class="pp-hd ${i < 3 ? 'el-top' : ''}"><summary><span class="el-r">${i + 1}</span><span><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span></span><span class="el-v ${v.v >= 0 ? 'el-pos' : 'el-neg'}">${_ppV(v.v)}</span></summary><div class="pp-body"><div class="pp-h"><div class="pp-h-sub">${e.h.driver ? 'Driver : <b>' + e.h.driver + '</b>' : ''}${e.h.entraineur ? ' · Entraîneur : ' + e.h.entraineur : ''}</div><div class="pp-h-sub">Détail de la valeur : place passée <b>${_ppV(v.place)}</b> · niveau de la course <b>${_ppV(v.niveau)}</b>${v.v2 ? ' · driver + entraîneur <b>' + _ppV(v.equipe) + '</b>' + (v.dK && v.eK ? '' : ' <span class="pp-q">(' + (v.dK ? '' : 'driver inconnu ') + (v.eK ? '' : 'entraîneur inconnu') + ')</span>') + ' · repos + âge <b>' + _ppV(v.forme) + '</b>' : ''} · force Elo <b>${_ppV(v.force)}</b></div></div></div></details>`;
         });
         if (sans.length) lst += `<div class="pp-h-sub pp-q" style="padding:8px 10px;border-top:1px solid var(--border)">Sans valeur (pas d'historique récent dans le fichier) : ${sans.map(e => `#${e.h.numero} ${e.h.nom || ''}`).join(' · ')}</div>`;
         let note = '';
@@ -4031,7 +4041,7 @@ async function chargerEloAttele(force) {
     }
     const tst = V && V.test ? V.test : null;
     const info = okV
-      ? `Valeur = note de chaque cheval calculée sur tout son historique attelé (place corrigée du nombre de partants, niveau de la course, force des adversaires battus ; export du ${(V.date_ref || '').split('-').reverse().join('/')}${retard > 3 ? ' — <b>export ancien de ' + retard + ' jours : relance le script Colab</b>' : ''} · dernière course prise en compte : ${(V.derniere_course || '?').split('-').reverse().join('/')}${vieuxH ? ' — <b>historique en retard de ' + Math.round(T - dcH) + ' jours : les courses récentes manquent, mets à jour le fichier historique puis relance le script</b>' : ''}). 0 = cheval moyen ; +0,7 ≈ 2 × plus de chances. Mesure hors échantillon : ${tst && tst.gain != null ? 'gain de ' + String(tst.gain).replace('.', ',') + ' par course vs hasard' : 'non mesurée'}${tst && tst.apport_marche != null ? ' · apport au-delà du marché ' + String(tst.apport_marche).replace('.', ',') + ' (utile si > 0,003)' : ' · apport au-delà du marché non mesuré'}. Aucune cote n'entre dans la valeur. Pas de pastilles de fiabilité ici : leurs seuils n'ont été calibrés que sur le Plat.`
+      ? `Valeur = note de chaque cheval calculée sur tout son historique attelé (place passée corrigée du nombre de partants, niveau de la course, force Elo des adversaires battus, réussite récente du driver et de l'entraîneur, repos depuis la dernière course, âge ; export du ${(V.date_ref || '').split('-').reverse().join('/')}${retard > 3 ? ' — <b>export ancien de ' + retard + ' jours : relance le script Colab</b>' : ''} · dernière course prise en compte : ${(V.derniere_course || '?').split('-').reverse().join('/')}${vieuxH ? ' — <b>historique en retard de ' + Math.round(T - dcH) + ' jours : les courses récentes manquent, mets à jour le fichier historique puis relance le script</b>' : ''}). 0 = cheval moyen ; +0,7 ≈ 2 × plus de chances. Mesure hors échantillon : ${tst && tst.gain != null ? 'gain de ' + String(tst.gain).replace('.', ',') + ' par course vs hasard' : 'non mesurée'}${tst && tst.apport_marche != null ? ' · apport au-delà du marché ' + String(tst.apport_marche).replace('.', ',') + ' (utile si > 0,003)' : ' · apport au-delà du marché non mesuré'}. Aucune cote n'entre dans la valeur. Pas de pastilles de fiabilité ici : leurs seuils n'ont été calibrés que sur le Plat.`
       : (V && V.chevaux ? `Valeurs indisponibles : le fichier valeurs_attele.json est daté du ${(V.date_ref || '').split('-').reverse().join('/')}, plus récent que la date choisie.` : 'Valeurs indisponibles : fichier valeurs_attele.json absent (lance le script Colab elo_attele_valeurs.py et dépose le fichier à côté de index.html).');
     el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details><div style="display:flex;gap:8px;padding:6px 14px"><button onclick="document.querySelectorAll('#eloattele-content details.dot-det').forEach(d=>d.open=true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:9px;cursor:pointer">Tout déplier</button><button onclick="document.querySelectorAll('#eloattele-content details.dot-det').forEach(d=>d.open=false)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:9px;cursor:pointer">Tout replier</button></div><div class="pp-nav">${nav}</div>${body}`;
   } catch (e) {
@@ -4048,16 +4058,7 @@ async function chargerValeursEM() {
   try { const r = await fetch('valeurs_monte.json?v=' + Date.now(), { cache: 'no-store' }); EM_VAL = r.ok ? await r.json() : null; } catch (e) { EM_VAL = null; }
   return EM_VAL;
 }
-function _emValeur(V, st, lnD, T) {
-  const c = V.coefs, K = c.k_prior;
-  const R = st[1], last = st[2];
-  const f = Math.pow(0.5, (T - V.t0) / c.hl);
-  const sw = st[3] * f, Spl = st[4] * f, Sg = st[5] * f, SL = st[6] * f, SgL = st[7] * f, den = sw + K;
-  const Reff = (last > -1e8) ? R * Math.pow(0.5, Math.min((T - last) / c.elo.demi_vie, 1000)) : 0;
-  const X = [Spl / den, Sg / den, (SL - lnD * sw) / den, (SgL - lnD * Sg) / den, Math.log1p(sw), Reff];
-  const a = X.map((x, i) => (x - c.mu[i]) / c.sd[i] * c.coef[i]);
-  return { v: a.reduce((p, q) => p + q, 0), place: a[0] + a[1] + a[4], niveau: a[2] + a[3], force: a[5] };
-}
+function _emValeur(V, st, lnD, T, ch) { return _trotValeur(V, st, lnD, T, ch); }
 async function chargerEloMonte(force) {
   if (eloMonteCharge && !force) return;
   const el = document.getElementById('elomonte-content');
@@ -4104,7 +4105,7 @@ async function chargerEloMonte(force) {
         const dot = devise ? 0 : Number((data.course || {}).dotation);
         const ev = chev.map(h => {
           let val = null;
-          if (okV && dot > 0) { const st = V.chevaux[_ppCle(h.nom)]; if (st) val = _emValeur(V, st, Math.log(dot), T); }
+          if (okV && dot > 0) { const st = V.chevaux[_ppCle(h.nom)]; if (st) val = _emValeur(V, st, Math.log(dot), T, h); }
           return { h, val };
         });
         const avec = ev.filter(e => e.val).sort((a, b) => b.val.v - a.val.v || a.h.numero - b.h.numero);
@@ -4112,7 +4113,7 @@ async function chargerEloMonte(force) {
         let lst = '';
         avec.forEach((e, i) => {
           const v = e.val;
-          lst += `<details class="pp-hd ${i < 3 ? 'el-top' : ''}"><summary><span class="el-r">${i + 1}</span><span><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span></span><span class="el-v ${v.v >= 0 ? 'el-pos' : 'el-neg'}">${_ppV(v.v)}</span></summary><div class="pp-body"><div class="pp-h"><div class="pp-h-sub">${e.h.driver ? 'Driver : <b>' + e.h.driver + '</b>' : ''}${e.h.entraineur ? ' · Entraîneur : ' + e.h.entraineur : ''}</div><div class="pp-h-sub">Détail de la valeur : place et historique <b>${_ppV(v.place)}</b> · niveau de la course <b>${_ppV(v.niveau)}</b> · force Elo <b>${_ppV(v.force)}</b></div></div></div></details>`;
+          lst += `<details class="pp-hd ${i < 3 ? 'el-top' : ''}"><summary><span class="el-r">${i + 1}</span><span><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span></span><span class="el-v ${v.v >= 0 ? 'el-pos' : 'el-neg'}">${_ppV(v.v)}</span></summary><div class="pp-body"><div class="pp-h"><div class="pp-h-sub">${e.h.driver ? 'Driver : <b>' + e.h.driver + '</b>' : ''}${e.h.entraineur ? ' · Entraîneur : ' + e.h.entraineur : ''}</div><div class="pp-h-sub">Détail de la valeur : place passée <b>${_ppV(v.place)}</b> · niveau de la course <b>${_ppV(v.niveau)}</b>${v.v2 ? ' · driver + entraîneur <b>' + _ppV(v.equipe) + '</b>' + (v.dK && v.eK ? '' : ' <span class="pp-q">(' + (v.dK ? '' : 'driver inconnu ') + (v.eK ? '' : 'entraîneur inconnu') + ')</span>') + ' · repos + âge <b>' + _ppV(v.forme) + '</b>' : ''} · force Elo <b>${_ppV(v.force)}</b></div></div></div></details>`;
         });
         if (sans.length) lst += `<div class="pp-h-sub pp-q" style="padding:8px 10px;border-top:1px solid var(--border)">Sans valeur (pas d'historique récent dans le fichier) : ${sans.map(e => `#${e.h.numero} ${e.h.nom || ''}`).join(' · ')}</div>`;
         let note = '';
@@ -4125,7 +4126,7 @@ async function chargerEloMonte(force) {
     }
     const tst = V && V.test ? V.test : null;
     const info = okV
-      ? `Valeur = note de chaque cheval calculée sur tout son historique monté (place corrigée du nombre de partants, niveau de la course, force des adversaires battus ; export du ${(V.date_ref || '').split('-').reverse().join('/')}${retard > 3 ? ' — <b>export ancien de ' + retard + ' jours : relance le script Colab</b>' : ''} · dernière course prise en compte : ${(V.derniere_course || '?').split('-').reverse().join('/')}${vieuxH ? ' — <b>historique en retard de ' + Math.round(T - dcH) + ' jours : les courses récentes manquent, mets à jour le fichier historique puis relance le script</b>' : ''}). 0 = cheval moyen ; +0,7 ≈ 2 × plus de chances. Mesure hors échantillon : ${tst && tst.gain != null ? 'gain de ' + String(tst.gain).replace('.', ',') + ' par course vs hasard' : 'non mesurée'}${tst && tst.apport_marche != null ? ' · apport au-delà du marché ' + String(tst.apport_marche).replace('.', ',') + ' (utile si > 0,003)' : ' · apport au-delà du marché non mesuré'}. Aucune cote n'entre dans la valeur. Pas de pastilles de fiabilité ici : leurs seuils n'ont été calibrés que sur le Plat.`
+      ? `Valeur = note de chaque cheval calculée sur tout son historique monté (place passée corrigée du nombre de partants, niveau de la course, force Elo des adversaires battus, réussite récente du driver et de l'entraîneur, repos depuis la dernière course, âge ; export du ${(V.date_ref || '').split('-').reverse().join('/')}${retard > 3 ? ' — <b>export ancien de ' + retard + ' jours : relance le script Colab</b>' : ''} · dernière course prise en compte : ${(V.derniere_course || '?').split('-').reverse().join('/')}${vieuxH ? ' — <b>historique en retard de ' + Math.round(T - dcH) + ' jours : les courses récentes manquent, mets à jour le fichier historique puis relance le script</b>' : ''}). 0 = cheval moyen ; +0,7 ≈ 2 × plus de chances. Mesure hors échantillon : ${tst && tst.gain != null ? 'gain de ' + String(tst.gain).replace('.', ',') + ' par course vs hasard' : 'non mesurée'}${tst && tst.apport_marche != null ? ' · apport au-delà du marché ' + String(tst.apport_marche).replace('.', ',') + ' (utile si > 0,003)' : ' · apport au-delà du marché non mesuré'}. Aucune cote n'entre dans la valeur. Pas de pastilles de fiabilité ici : leurs seuils n'ont été calibrés que sur le Plat.`
       : (V && V.chevaux ? `Valeurs indisponibles : le fichier valeurs_monte.json est daté du ${(V.date_ref || '').split('-').reverse().join('/')}, plus récent que la date choisie.` : 'Valeurs indisponibles : fichier valeurs_monte.json absent (lance le script Colab elo_trot_valeurs.py et dépose le fichier à côté de index.html).');
     el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details><div style="display:flex;gap:8px;padding:6px 14px"><button onclick="document.querySelectorAll('#elomonte-content details.dot-det').forEach(d=>d.open=true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:9px;cursor:pointer">Tout déplier</button><button onclick="document.querySelectorAll('#elomonte-content details.dot-det').forEach(d=>d.open=false)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:9px;cursor:pointer">Tout replier</button></div><div class="pp-nav">${nav}</div>${body}`;
   } catch (e) {

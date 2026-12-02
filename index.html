@@ -3729,12 +3729,26 @@ function _ppValeurCheval(V, st, lnD, Wj, T) {
   const a = core(0), sum = x => x.reduce((p, q) => p + q, 0);
   return { v: sum(a), place: a[0] + a[1] + a[6], niveau: a[2] + a[3], poids: a[4] + a[5], force: a[7], p1: sum(core(1)), p3: sum(core(3)) };
 }
-function _ppAttacherValeurs(ev, data) {
-  const V = PP_VAL; if (!V || !V.chevaux) return;
+// ── Courses étrangères : un modèle (valeurs + calibration) PAR PAYS quand il existe (HKG, CHL…), jamais le modèle français ──
+const PAYS_FR = ['', 'FR', 'FRA', 'FRANCE'];
+const PAYS_MODELES = ['HKG', 'CHL', 'URY'];   // pays pour lesquels on cherche valeurs_plat_<PAYS>.json et calibration_place_plat_<PAYS>.json
+const PAYS_RISQUE_NF = ['CHL'];                // pays dont le niveau de risque n'est pas fiable (taux de placé non distincts entre niveaux sur la validation)
+const PP_PAYS = {};                            // code → { V, C } (null si absent)
+const _pEtr = p => !PAYS_FR.includes(String(p || '').toUpperCase());
+async function chargerPaysModeles(codes) {
+  for (const p of [...new Set(codes)].filter(p => _pEtr(p) && PAYS_MODELES.includes(p) && PP_PAYS[p] === undefined)) {
+    let V = null, C = null;
+    try { const r = await fetch(`valeurs_plat_${p}.json?v=` + Date.now(), { cache: 'no-store' }); if (r.ok) V = await r.json(); } catch (e) {}
+    try { const r = await fetch(`calibration_place_plat_${p}.json?v=` + Date.now(), { cache: 'no-store' }); if (r.ok) C = await r.json(); } catch (e) {}
+    PP_PAYS[p] = (V && V.chevaux) ? { V, C } : null;
+  }
+}
+function _ppAttacherValeurs(ev, data, Vx) {
+  const V = Vx || PP_VAL; if (!V || !V.chevaux) return;
   const T = Date.parse(data._dateRef + 'T00:00:00Z') / 864e5;
   if (!(T >= V.t0)) return;                                           // jamais de valeur « du futur » pour une date passée
   const dot = Number((data.course || {}).dotation);
-  if (!(dot > 0) || (data._facDev && data._facDev !== 1)) return;     // dotation en devise locale : valeur non comparable
+  if (!(dot > 0) || (!Vx && data._facDev && data._facDev !== 1)) return;     // dotation en devise locale : valeur non comparable (sauf modèle propre au pays : même unité que son historique)
   const lnD = Math.log(dot);
   for (const e of ev) {
     const st = V.chevaux[_ppCle(e.nom)]; if (!st) continue;
@@ -3812,7 +3826,7 @@ async function chargerPlatPlus() {
     const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
     if (!resp.ok) throw new Error('Programme indisponible');
     const prog = await resp.json();
-    const courses = (prog.courses || []).filter(c => c.disc === 'PLAT').map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure }));
+    const courses = (prog.courses || []).filter(c => c.disc === 'PLAT').map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, pays: String(c.pays || '').toUpperCase() }));
     if (!courses.length) { el.innerHTML = `<div class="empty"><div class="empty-icon">🏇</div>Aucune course PLAT le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}<br><button class="btn secondary" onclick="platPlusCharge=false;chargerPlatPlus()" style="margin-top:12px;font-size:10px">↺ Recharger</button></div>`; return; }
     const res = {}; let loaded = 0;
     const upd = () => { const pct = Math.round(loaded / courses.length * 100); el.innerHTML = `<div class="dash-progress">Chargement Plat+++… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
@@ -3882,7 +3896,7 @@ async function chargerEloPlat(force) {
       const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
       if (!resp.ok) throw new Error('Programme indisponible');
       const prog = await resp.json();
-      courses = (prog.courses || []).filter(c => c.disc === 'PLAT').map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure }));
+      courses = (prog.courses || []).filter(c => c.disc === 'PLAT').map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, pays: String(c.pays || '').toUpperCase() }));
       res = {}; let loaded = 0;
       const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement ELO PLAT… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
       upd();
@@ -3899,7 +3913,7 @@ async function chargerEloPlat(force) {
       <button onclick="eloPlatCharge=false;chargerEloPlat(true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>`;
     if (!courses.length) { eloPlatCharge = true; el.innerHTML = hdr + `<div class="empty"><div class="empty-icon">📈</div>Aucune course PLAT le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}</div>`; return; }
     eloPlatCharge = true;
-    await chargerValeursPP();
+    await chargerValeursPP(); await chargerPaysModeles(courses.map(c => c.pays));
     const byR = {}; for (const co of courses) (byR[co.r] = byR[co.r] || { lieu: co.lieu, courses: [] }).courses.push(co);
     const catCls = { 'BASE': 'pp-base', 'ASSOCIÉ': 'pp-assoc', 'OUTSIDER': 'pp-out' };
     let nav = '', body = '', sansVal = 0;
@@ -3910,10 +3924,11 @@ async function chargerEloPlat(force) {
         if (!data || !data.chevaux) { htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span></div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`; continue; }
         data._dateRef = dateIso;
         const ev = platPlusEvaluer(data);
-        _ppAttacherValeurs(ev, data);
+        const etr = _pEtr(co.pays), mp = etr ? PP_PAYS[co.pays] : null;
+        if (!etr) _ppAttacherValeurs(ev, data); else if (mp) _ppAttacherValeurs(ev, data, mp.V);
         const c = data.course || {};
-        const devise = (data.debug && data.debug.devise_approx) || (data._facDev && data._facDev !== 1);
-        const chips = [c.hippodrome, c.distance ? c.distance + ' m' : '', c.terrain, c.piste].filter(Boolean).map(t => `<span>${t}</span>`).join('')
+        const devise = !etr && ((data.debug && data.debug.devise_approx) || (data._facDev && data._facDev !== 1));
+        const chips = [etr ? (co.pays + (mp ? ' · modèle propre' : ' · non évalué')) : '', c.hippodrome, c.distance ? c.distance + ' m' : '', c.terrain, c.piste].filter(Boolean).map(t => `<span>${t}</span>`).join('')
           + (c.age_cond ? `<span class="age">${c.age_cond}</span>` : '')
           + (c.dotation ? `<span>${Number(c.dotation).toLocaleString('fr-FR')}${devise ? ' (unité PMU, ≠ €)' : ' €'}</span>` : '');
         const avec = ev.filter(e => e.val).sort((a, b) => b.val.v - a.val.v || a.numero - b.numero);
@@ -3921,7 +3936,7 @@ async function chargerEloPlat(force) {
         let lst = '';
         // Fiabilité de la course (sans cote) : bulles n°1, n°2 et « couplé », à partir de la part de chaque cheval dans le total exp(valeur) du lot (8 partants et plus). Seuils = 30 % de courses les moins sûres (rouge) / 20 % les plus sûres (vert), fixés sur la validation, confirmés en test.
         let fiab = null;
-        if (avec.length >= 3 && ev.length >= 8) {
+        if (avec.length >= 3 && ev.length >= 8 && !etr) {
           const m1 = avec[0].val.v, tot = avec.reduce((t, e) => t + Math.exp(e.val.v - m1), 0), p1 = 1 / tot, p2 = Math.exp(avec[1].val.v - m1) / tot, s12 = p1 + p2;
           const niv = (x, lo, hi) => x >= hi ? 'v' : x < lo ? 'r' : 'o';
           const NOM = { v: 'verte', o: 'orange', r: 'rouge' }, pct = x => Math.round(x * 100);
@@ -3944,7 +3959,7 @@ async function chargerEloPlat(force) {
         });
         if (sans.length) lst += `<div class="pp-h-sub pp-q" style="padding:8px 10px;border-top:1px solid var(--border)">Sans valeur (pas d'historique) : ${sans.map(e => `#${e.numero} ${e.nom || ''}`).join(' · ')}</div>`;
         let note = '';
-        if (!avec.length) { sansVal++; note = `<div class="pp-h-sub pp-ko" style="margin-top:8px">Valeurs indisponibles pour cette course${devise ? ' (dotation en devise locale)' : ''}.</div>`; }
+        if (!avec.length) { sansVal++; note = `<div class="pp-h-sub pp-ko" style="margin-top:8px">Valeurs indisponibles pour cette course${devise ? ' (dotation en devise locale)' : ''}${etr && !mp ? ' (course étrangère' + (co.pays ? ' · ' + co.pays : '') + ' : pas de modèle propre à ce pays, trop peu de données)' : ''}.</div>`; }
         htmlR += `<div class="pp-card"><div class="pp-card-top"><span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span>${fiab ? `<span class="el-cpl" title="${fiab.cpl.t}">couplé${bulle(fiab.cpl)}</span>` : ''}<span class="pp-q" style="font-size:10px;margin-left:auto">${ev.length} partants</span></div><div class="pp-cond">${chips}</div>${note}${avec.length || sans.length ? `<div class="el-list">${lst}</div>` : ''}</div>`;
       }
       nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();document.getElementById('el-R${rNum}').scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.courses.length} c.</span></a>`;
@@ -3953,7 +3968,8 @@ async function chargerEloPlat(force) {
     const info = PP_VAL && PP_VAL.chevaux
       ? `Valeur = celle de l'onglet Plat+++ (historique complet, niveau de la course, poids du jour, force des adversaires battus ; export du ${(PP_VAL.date_ref || '').split('-').reverse().join('/')}). 0 = cheval moyen ; +0,7 ≈ 2 × plus de chances. Elle classe bien mais n'apporte rien de plus que le marché. Touchez un cheval pour le détail. Pastilles (courses de 8 partants et plus) : après le n°1 et après le n°2, fiabilité de chaque cheval d'après son poids dans le lot — 🟢 n°1 ≥ 24 % (n°1 dans le top 3 ≈ 7 fois sur 10) · 🔴 < 14 % (≈ 4 sur 10) ; 🟢 n°2 ≥ 17 % (n°2 dans le top 3 ≈ 56 %) · 🔴 < 12 % (≈ 32 %). « couplé » : fiabilité du couple n°1 + n°2 — 🟢 ≥ 41 % (les deux dans le top 3 ≈ 37 %, dans le top 2 ≈ 16 %, l'un des deux gagne ≈ 50 %) · 🔴 < 26 % (les deux dans le top 3 ≈ 9 %). Survolez ou touchez une pastille pour le détail. Aucune cote n'entre en jeu.`
       : 'Valeurs indisponibles : fichier valeurs_plat.json absent ou plus ancien que la date choisie.';
-    el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;color:var(--text-dim)">${info}</div></details><div class="pp-nav">${nav}</div>` + body;
+    const infoEtr = ' <br><br><b>Courses étrangères :</b> valeur calculée avec le modèle propre au pays (classement Elo limité à ce pays, dotation dans l\'unité du pays), sans pastilles de fiabilité. Pays disponibles : ' + (Object.keys(PP_PAYS).filter(p => PP_PAYS[p]).join(', ') || 'aucun (fichiers valeurs_plat_<PAYS>.json absents)') + '. Les autres pays : non évalués.';
+    el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;color:var(--text-dim)">${info}${infoEtr}</div></details><div class="pp-nav">${nav}</div>` + body;
   } catch (e) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="eloPlatCharge=false;chargerEloPlat(true)" style="margin-top:12px;font-size:10px">↺ Réessayer</button></div>`;
   }
@@ -4006,7 +4022,7 @@ function _plAnalyse(chev, vals, C, nMin) {
   // piège : favori du marché (cote la plus basse) hors du top 3 du modèle — seul endroit où la cote est regardée
   let piege = null;
   const cotes = ev.filter(e => Number(e.h.cote) > 0).sort((a, b) => Number(a.h.cote) - Number(b.h.cote));
-  if (cotes.length >= Math.ceil(chev.length * 0.8)) { const f = cotes[0], r = rk.indexOf(f) + 1; if (r > 3) piege = { e: f, rang: r }; }
+  if (C.avec_marche !== false && cotes.length >= Math.ceil(chev.length * 0.8)) { const f = cotes[0], r = rk.indexOf(f) + 1; if (r > 3) piege = { e: f, rang: r }; }
   return { rk, niv, piege, n: chev.length };
 }
 async function chargerPlace(force) {
@@ -4025,7 +4041,7 @@ async function chargerPlace(force) {
     if (!resp.ok) throw new Error('Programme indisponible');
     const prog = await resp.json();
     const DISCS = [['attele', 'attelé'], ['monte', 'monté'], ['plat', 'plat']];
-    const courses = (prog.courses || []).map(c => { const g = _grilleDiscDepuisProgramme(c.disc); return { r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, d: g === 'galop' ? 'plat' : g }; }).filter(c => c.d === 'attele' || c.d === 'monte' || c.d === 'plat');
+    const courses = (prog.courses || []).map(c => { const g = _grilleDiscDepuisProgramme(c.disc); return { r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, d: g === 'galop' ? 'plat' : g, p: String(c.pays || '').toUpperCase() }; }).filter(c => c.d === 'attele' || c.d === 'monte' || c.d === 'plat');
     const res = {}; let loaded = 0;
     const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement Placé… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
     upd();
@@ -4037,6 +4053,7 @@ async function chargerPlace(force) {
     }
     placeCharge = true;
     const hdr = `<div class="dash-refresh"><span>🎗️ Placé · ${courses.length} courses</span><span><input type="date" id="pl-date" value="${dateIso}" onchange="placeCharge=false;chargerPlace(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="placeCharge=false;chargerPlace(true)" style="${btn}">↺</button></span></div>`;
+    await chargerPaysModeles(courses.filter(c => c.d === 'plat').map(c => c.p));
     const V = {}, C = {};
     V.attele = await chargerValeursEA(); V.monte = await chargerValeursEM(); V.plat = await chargerValeursPP();
     C.attele = await chargerCalPlace('attele'); C.monte = await chargerCalPlace('monte'); C.plat = await chargerCalPlace('plat');
@@ -4050,30 +4067,32 @@ async function chargerPlace(force) {
     const byR = {}, faibles = [];
     const pushC = (co, html) => (byR[co.r] = byR[co.r] || { lieu: co.lieu, d: co.d, items: [] }).items.push(html);
     courses.sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
-      const nomD = co.d === 'attele' ? 'attelé' : (co.d === 'monte' ? 'monté' : 'plat'), tag = `R${co.r}C${co.c}`;
+      const etr = co.d === 'plat' && _pEtr(co.p), mp = etr ? PP_PAYS[co.p] : null, Cc = etr ? (mp && mp.C) : C[co.d];
+      const nomD = co.d === 'attele' ? 'attelé' : (co.d === 'monte' ? 'monté' : ('plat' + (etr ? ' · ' + co.p : ''))), tag = `R${co.r}C${co.c}`;
       const data = res[`${co.r}-${co.c}`];
       const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${nomD}</span>`;
-      if (!dispo[co.d]) return;
+      if (etr && !Cc) { pushC(co, `<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">Course étrangère (${co.p || 'pays inconnu'}) : pas de modèle propre à ce pays, non évaluée.</div></div>`); return; }
+      if (!etr && !dispo[co.d]) return;
       if (!data || !data.chevaux) { pushC(co, `<div class="pp-card"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px">Non disponible</div></div>`); return; }
       let a;
       if (co.d === 'plat') {
         data._dateRef = dateIso;
-        const evp = platPlusEvaluer(data); _ppAttacherValeurs(evp, data);
-        const devisep = (data.debug && data.debug.devise_approx) || (data._facDev && data._facDev !== 1);
-        a = devisep ? { ko: 'dotation en devise étrangère : valeurs non comparables' } : _plAnalyse(data.chevaux, evp.map(e => e.val ? e.val.v : null), C.plat, 8);
+        const evp = platPlusEvaluer(data); _ppAttacherValeurs(evp, data, etr ? mp.V : undefined);
+        const devisep = !etr && ((data.debug && data.debug.devise_approx) || (data._facDev && data._facDev !== 1));
+        a = devisep ? { ko: 'dotation en devise étrangère : valeurs non comparables' } : _plAnalyse(data.chevaux, evp.map(e => e.val ? e.val.v : null), Cc, 8);
       } else {
         const devise = data.debug && data.debug.devise_approx, dot = devise ? 0 : Number((data.course || {}).dotation);
         a = !(dot > 0) ? { ko: 'dotation du jour inconnue' } : _plAnalyse(data.chevaux, data.chevaux.map(h => { const st = V[co.d].chevaux[_ppCle(h.nom)]; return st ? _trotValeur(V[co.d], st, Math.log(dot), T, h).v : null; }), C[co.d], 6);
       }
       if (a.ko) { pushC(co, `<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${a.ko}</div></div>`); return; }
-      const T_ = C[co.d].test || {}, nv = NIV[a.niv], rt = T_[a.niv === 'eleve' ? 'eleve' : a.niv];
+      const T_ = Cc.test || {}, rf = !(etr && PAYS_RISQUE_NF.includes(co.p)), nv = rf ? NIV[a.niv] : ['NON ÉVALUÉ', 'var(--text-dim)', 'var(--bg3)'], rt = T_[a.niv === 'eleve' ? 'eleve' : a.niv];
       const top = a.rk.slice(0, 3);
-      if (a.niv === 'faible') faibles.push({ tag, heure: co.heure, h: top[0].h });
+      if (rf && a.niv === 'faible') faibles.push({ tag, heure: co.heure, h: top[0].h });
       const lignes = top.map((e, i) => `<div style="display:flex;gap:8px;align-items:baseline;padding:5px 10px;border-top:1px solid var(--border);font-size:12px"><span style="width:56px;color:var(--text-dim);font-family:'Space Mono',monospace;font-size:9px">CHOIX ${i + 1}</span><span style="flex:1"><b>#${e.h.numero}</b> ${e.h.nom || ''}${e.sans ? ' <span class="pp-q">(sans historique)</span>' : ''}</span><span style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-mid)">≈ ${pc(e.q3)} placé</span></div>`).join('');
-      const risk = `<div class="pp-h-sub" style="padding:6px 10px;border-top:1px solid var(--border)">Risque <b style="color:${nv[1]}">${nv[0]}</b>${rt && rt.place != null ? ` : dans ce cas, le choix 1 est arrivé placé <b>${pc(rt.place)}</b> du temps (test, ${rt.n.toLocaleString('fr-FR')} courses)` : ''}.${a.niv === 'eleve' ? ' <b>→ course à passer.</b>' : ''}${a.n < 8 ? ' <span class="pp-q">Moins de 8 partants : seulement 2 places payées.</span>' : ''}</div>`;
+      const risk = !rf ? `<div class="pp-h-sub" style="padding:6px 10px;border-top:1px solid var(--border)">Niveau de risque <b>non fiable pour ce pays</b> (les taux de placé ne se distinguent pas d'un niveau à l'autre sur la validation). Repère : le choix 1 est arrivé placé <b>${T_.choix1 && T_.choix1.place != null ? pc(T_.choix1.place) : '?'}</b> du temps (test, ${T_.choix1 ? T_.choix1.n.toLocaleString('fr-FR') : '?'} courses), le choix 2 ${T_.choix2 && T_.choix2.place != null ? pc(T_.choix2.place) : '?'}, le choix 3 ${T_.choix3 && T_.choix3.place != null ? pc(T_.choix3.place) : '?'}.</div>` : `<div class="pp-h-sub" style="padding:6px 10px;border-top:1px solid var(--border)">Risque <b style="color:${nv[1]}">${nv[0]}</b>${rt && rt.place != null ? ` : dans ce cas, le choix 1 est arrivé placé <b>${pc(rt.place)}</b> du temps (test, ${rt.n.toLocaleString('fr-FR')} courses)` : ''}.${a.niv === 'eleve' ? ' <b>→ course à passer.</b>' : ''}${a.n < 8 ? ' <span class="pp-q">Moins de 8 partants : seulement 2 places payées.</span>' : ''}</div>`;
       let pg = '';
       if (a.piege) { const f = a.piege.e, pt = T_.piege; pg = `<div class="pp-h-sub" style="padding:6px 10px;border-top:1px solid var(--border);color:#d46a6a">⚠️ Piège : <b>#${f.h.numero} ${f.h.nom || ''}</b> (favori du marché, cote ${Number(f.h.cote).toLocaleString('fr-FR')}) est seulement ${a.piege.rang}ᵉ pour le modèle${pt && pt.place != null && T_.favori ? ` — dans ce cas le favori finit placé ${pc(pt.place)} du temps, contre ${pc(T_.favori_ok.place)} quand le modèle l'approuve (test)` : ''}.</div>`; }
-      pushC(co, `<details class="pp-card dot-det"><summary><div class="pp-card-top"><span class="dot-arw">▸</span>${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${nv[1]};background:${nv[2]}">${a.niv === 'eleve' ? 'PASSER' : 'RISQUE ' + nv[0]}</span></div></summary><div style="padding-bottom:4px">${lignes}${risk}${pg}</div></details>`);
+      pushC(co, `<details class="pp-card dot-det"><summary><div class="pp-card-top"><span class="dot-arw">▸</span>${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${nv[1]};background:${nv[2]}">${!rf ? 'RISQUE NON ÉVALUÉ' : a.niv === 'eleve' ? 'PASSER' : 'RISQUE ' + nv[0]}</span></div></summary><div style="padding-bottom:4px">${lignes}${risk}${pg}</div></details>`);
     });
     let nav = '', body = '';
     for (const [rNum, rd] of Object.entries(byR)) {

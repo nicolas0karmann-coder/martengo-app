@@ -463,6 +463,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('eloattele')" id="tab-eloattele"><span class="nav-icon">🐎</span>ELO ATTELÉ</button>
     <button class="nav-btn" onclick="goTo('elomonte')" id="tab-elomonte"><span class="nav-icon">🏇</span>ELO MONTÉ</button>
     <button class="nav-btn" onclick="goTo('place')" id="tab-place"><span class="nav-icon">🎗️</span>Placé :)</button>
+    <button class="nav-btn" onclick="goTo('marche')" id="tab-marche"><span class="nav-icon">📈</span>Marché cotes</button>
   </nav>
 
   <div id="screens-wrapper">
@@ -639,6 +640,18 @@ input[readonly]{opacity:.5;cursor:default}
           Classement des chevaux par valeur · Trot monté<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Pour chaque course montée du jour, du plus fort au moins fort</small>
           <button class="btn full" onclick="eloMonteCharge=false;chargerEloMonte(true)" style="margin-top:16px;font-size:11px">Charger ELO MONTÉ →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MARCHÉ COTES -->
+    <div class="screen" id="screen-marche">
+      <div id="marche-content">
+        <div class="empty">
+          <div class="empty-icon">📈</div>
+          Marché cotes<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Chevaux dont la cote a le plus baissé ou monté depuis la référence</small>
+          <button class="btn full" onclick="marcheCharge=false;chargerMarche(true)" style="margin-top:16px;font-size:11px">Charger Marché cotes →</button>
         </div>
       </div>
     </div>
@@ -958,6 +971,7 @@ function goTo(screen) {
   if (screen === 'eloattele') { chargerEloAttele(); }
   if (screen === 'elomonte') { chargerEloMonte(); }
   if (screen === 'place') { chargerPlace(); }
+  if (screen === 'marche') { chargerMarche(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -3972,6 +3986,77 @@ async function chargerEloPlat(force) {
     el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;color:var(--text-dim)">${info}${infoEtr}</div></details><div class="pp-nav">${nav}</div>` + body;
   } catch (e) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="eloPlatCharge=false;chargerEloPlat(true)" style="margin-top:12px;font-size:10px">↺ Réessayer</button></div>`;
+  }
+}
+
+// ── MARCHÉ COTES : pour chaque course, les chevaux dont la cote a le plus baissé / monté depuis la cote de RÉFÉRENCE (début des enjeux) ──
+// Mouvement RELATIF AU LOT (probabilités implicites normalisées) : enlève la dérive générale des cotes. Information, pas un signal (voir légende).
+let marcheCharge = false;
+function _mkAnalyse(chev) {
+  const L = chev.filter(h => Number(h.cote) > 1 && Number(h.cote_ref) > 1);
+  if (L.length < 5 || L.length < Math.ceil(chev.length * 0.8)) return null;
+  const sN = L.reduce((a, h) => a + 1 / h.cote, 0), sR = L.reduce((a, h) => a + 1 / h.cote_ref, 0);
+  return L.map(h => ({ h, m: (1 / h.cote_ref / sR) / (1 / h.cote / sN) - 1 }));   // cote relative : −20 % = la cote a baissé de 20 % par rapport au reste du lot
+}
+async function chargerMarche(force) {
+  if (marcheCharge && !force) return;
+  const el = document.getElementById('marche-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Marché cotes…</span></div>';
+  const inp = document.getElementById('mk-date');
+  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
+  const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
+  try {
+    const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+    if (!resp.ok) throw new Error('Programme indisponible');
+    const prog = await resp.json();
+    const LIB = { attele: 'attelé', monte: 'monté', galop: 'plat', obstacle: 'obstacle' };
+    const courses = (prog.courses || []).map(c => { const g = _grilleDiscDepuisProgramme(c.disc); return { r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, d: LIB[g] || String(c.disc || '').toLowerCase() }; });
+    const res = {}; let loaded = 0;
+    const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement Marché cotes… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+    upd();
+    for (let i = 0; i < courses.length; i += 4) {
+      await Promise.all(courses.slice(i, i + 4).map(async co => {
+        try { const r = await fetch(`${API_URL_PRIMARY}/plat_plus?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) res[`${co.r}-${co.c}`] = await r.json(); } catch (e) {}
+        loaded++; upd();
+      }));
+    }
+    marcheCharge = true;
+    const maintenant = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const hdr = `<div class="dash-refresh"><span>📈 Marché cotes · relevé de ${maintenant}</span><span><input type="date" id="mk-date" value="${dateIso}" onchange="marcheCharge=false;chargerMarche(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="marcheCharge=false;chargerMarche(true)" style="${btn}">↺</button></span></div>`;
+    const fmt = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const pc = m => (m > 0 ? '+' : '−') + Math.round(Math.abs(m) * 100) + ' %';
+    const ligne = (e, sens) => `<div style="display:flex;gap:8px;align-items:baseline;padding:5px 10px;border-top:1px solid var(--border);font-size:12px"><span style="width:14px;color:${sens < 0 ? 'var(--green)' : '#d46a6a'}">${sens < 0 ? '▼' : '▲'}</span><span style="flex:1"><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-mid)">${fmt(e.h.cote_ref)} → <b>${fmt(e.h.cote)}</b></span><span style="width:46px;text-align:right;font-family:'Space Mono',monospace;font-size:10px;color:${sens < 0 ? 'var(--green)' : '#d46a6a'}">${pc(e.m)}</span></div>`;
+    const byR = {}, fortes = []; let sansRef = 0, nOk = 0;
+    courses.sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
+      const data = res[`${co.r}-${co.c}`]; if (!data || !data.chevaux) return;
+      const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
+      const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${co.d}</span>`;
+      if (!data.chevaux.some(h => h.cote_ref != null)) { sansRef++; R.items.push(`<div class="pp-card"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px;font-size:10px">Cotes de référence non fournies par l'API (mise à jour de l'API nécessaire).</div></div>`); return; }
+      const L = _mkAnalyse(data.chevaux);
+      if (!L) { R.items.push(`<div class="pp-card"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px;font-size:10px">Cotes incomplètes : mouvement non calculable.</div></div>`); return; }
+      nOk++;
+      const util = L.filter(e => Number(e.h.cote) <= 25);
+      const bas = util.filter(e => e.m <= -0.10).sort((a, b) => a.m - b.m).slice(0, 3), haut = util.filter(e => e.m >= 0.15).sort((a, b) => b.m - a.m).slice(0, 2);
+      bas.filter(e => e.m <= -0.25 && Number(e.h.cote) <= 15).forEach(e => fortes.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, e }));
+      const corps = (bas.length || haut.length) ? bas.map(e => ligne(e, -1)).join('') + haut.map(e => ligne(e, 1)).join('') : `<div class="pp-q" style="padding:6px 10px;border-top:1px solid var(--border);font-size:10px">Marché stable : aucun mouvement notable.</div>`;
+      R.items.push(`<div class="pp-card"><div class="pp-card-top">${head}</div>${corps}</div>`);
+    });
+    let nav = '', body = '';
+    for (const [rNum, rd] of Object.entries(byR)) {
+      nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();document.getElementById('mk-R${rNum}').scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.items.length} c.</span></a>`;
+      body += `<section id="mk-R${rNum}" class="pp-reu"><div class="pp-reu-h"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu || ''}</span><span class="pp-reu-c">${rd.items.length} course${rd.items.length > 1 ? 's' : ''}</span></div>${rd.items.join('')}</section>`;
+    }
+    const info = `Pour chaque course : les chevaux dont la cote a le plus <b style="color:var(--green)">baissé ▼</b> (jusqu'à 3) ou <b style="color:#d46a6a">monté ▲</b> (jusqu'à 2) depuis la <b>cote de référence</b> (début des enjeux, pas « la dernière heure »). Affichage : cote de référence → cote actuelle, et mouvement <b>relatif au reste de la course</b> (−30 % = la cote a baissé de 30 % de plus que celle des autres). Seuls les chevaux de cote ≤ 25 sont retenus (les gros outsiders bougent trop pour être lisibles).<br><br><b>Information, pas un signal :</b> sur l'historique attelé, une cote qui baisse n'apporte pratiquement rien de plus que la cote finale (le marché l'a déjà intégrée) et le rendement reste négatif. Utile pour savoir où l'argent va, pas pour parier à l'aveugle. Appuie sur ↺ pour réactualiser : les cotes évoluent jusqu'au départ.`;
+    const resume = fortes.length
+      ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--green-dim)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green);margin-bottom:4px">PLUS FORTES BAISSES (≥ 25 %, cote ≤ 15) · ${fortes.length}</div>${fortes.sort((a, b) => a.e.m - b.e.m).slice(0, 10).map(f => `<div style="font-size:12px"><span class="pp-q" style="font-size:10px">${f.heure || ''} ${f.tag}</span> · <b>#${f.e.h.numero}</b> ${f.e.h.nom || ''} <span style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-mid)">${fmt(f.e.h.cote_ref)} → ${fmt(f.e.h.cote)} (${pc(f.e.m)})</span></div>`).join('')}</div>`
+      : (nOk ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune forte baisse (≥ 25 %) pour l'instant.</div>` : '');
+    const alerte = sansRef && !nOk ? `<div style="padding:10px 14px;font-size:11px;color:#d46a6a">L'API ne renvoie pas encore les cotes de référence : déploie la nouvelle version de api.py.</div>` : '';
+    el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details>` + alerte + resume + `<div class="pp-nav">${nav}</div><div style="padding:0 0 20px">${body || '<div class="empty"><div class="empty-icon">📈</div>Aucune course disponible ce jour-là</div>'}</div>`;
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="marcheCharge=false;chargerMarche(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }
 }
 

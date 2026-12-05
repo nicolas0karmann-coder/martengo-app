@@ -464,6 +464,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('elomonte')" id="tab-elomonte"><span class="nav-icon">🏇</span>ELO MONTÉ</button>
     <button class="nav-btn" onclick="goTo('place')" id="tab-place"><span class="nav-icon">🎗️</span>Placé :)</button>
     <button class="nav-btn" onclick="goTo('marche')" id="tab-marche"><span class="nav-icon">📈</span>Marché cotes</button>
+    <button class="nav-btn" onclick="goTo('euros')" id="tab-euros"><span class="nav-icon">💶</span>€€€</button>
   </nav>
 
   <div id="screens-wrapper">
@@ -640,6 +641,18 @@ input[readonly]{opacity:.5;cursor:default}
           Classement des chevaux par valeur · Trot monté<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Pour chaque course montée du jour, du plus fort au moins fort</small>
           <button class="btn full" onclick="eloMonteCharge=false;chargerEloMonte(true)" style="margin-top:16px;font-size:11px">Charger ELO MONTÉ →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- €€€ -->
+    <div class="screen" id="screen-euros">
+      <div id="euros-content">
+        <div class="empty">
+          <div class="empty-icon">💶</div>
+          €€€<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">N°1 du Conseil (attelé) filtré · placé simple</small>
+          <button class="btn full" onclick="eurosCharge=false;chargerEuros(true)" style="margin-top:16px;font-size:11px">Charger €€€ →</button>
         </div>
       </div>
     </div>
@@ -972,6 +985,7 @@ function goTo(screen) {
   if (screen === 'elomonte') { chargerEloMonte(); }
   if (screen === 'place') { chargerPlace(); }
   if (screen === 'marche') { chargerMarche(); }
+  if (screen === 'euros') { chargerEuros(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -4057,6 +4071,99 @@ async function chargerMarche(force) {
     el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details>` + alerte + resume + `<div class="pp-nav">${nav}</div><div style="padding:0 0 20px">${body || '<div class="empty"><div class="empty-icon">📈</div>Aucune course disponible ce jour-là</div>'}</div>`;
   } catch (e) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="marcheCharge=false;chargerMarche(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
+  }
+}
+
+// ── €€€ : n°1 du Conseil (attelé) retenu seulement s'il passe les filtres validés au backtest (backtest_euros_trot.py) ──
+// Règle : n°1 du Conseil · dans le top 4 ELO · ≥ 3 courses d'historique · âge ≥ 3 ans · pas de « monte de classe » (moyenne des 5 dernières dotations > dotation du jour)
+// · cote non montée de plus de 30 % (relatif au lot) depuis la référence · 🏇 si jockey > 25 %. Backtest 8 mois hors échantillon : ROI placé ≈ 0 (pas d'avantage démontré).
+let eurosCharge = false;
+async function chargerEuros(force) {
+  if (eurosCharge && !force) return;
+  const el = document.getElementById('euros-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement €€€…</span></div>';
+  const inp = document.getElementById('eu-date');
+  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
+  const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  const T = Date.parse(dateIso + 'T00:00:00Z') / 864e5;
+  const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
+  try {
+    const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+    if (!resp.ok) throw new Error('Programme indisponible');
+    const prog = await resp.json();
+    const courses = (prog.courses || []).filter(c => _grilleDiscDepuisProgramme(c.disc) === 'attele').map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure }));
+    const res = {}, nts = {}; let loaded = 0;
+    const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement €€€… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+    upd();
+    for (let i = 0; i < courses.length; i += 3) {
+      await Promise.all(courses.slice(i, i + 3).map(async co => {
+        const k = `${co.r}-${co.c}`;
+        try { const r = await fetch(`${API_URL_PRIMARY}/plat_plus?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) res[k] = await r.json(); } catch (e) {}
+        try { const r = await fetch(`${API_URL_PRIMARY}/notes_pmu?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) nts[k] = await r.json(); } catch (e) {}
+        loaded++; upd();
+      }));
+    }
+    eurosCharge = true;
+    const V = await chargerValeursEA();
+    const hdr = `<div class="dash-refresh"><span>💶 €€€ · attelé · ${courses.length} courses</span><span><input type="date" id="eu-date" value="${dateIso}" onchange="eurosCharge=false;chargerEuros(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="eurosCharge=false;chargerEuros(true)" style="${btn}">↺</button></span></div>`;
+    const okElo = !!(V && V.chevaux && T >= V.t0);
+    const fmt = x => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+    const byR = {}, jouer = [];
+    courses.sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
+      const k = `${co.r}-${co.c}`, data = res[k], nt = nts[k];
+      const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
+      const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">attelé</span>`;
+      const passer = (msg, h) => R.items.push(`<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${h ? h + ' · ' : ''}${msg}</div></div>`);
+      if (!data || !data.chevaux || !nt || !nt.chevaux) return passer('données indisponibles');
+      // Classement Conseil : score brut du modèle (exposé par l'API) ; à défaut note puis proba
+      const cs = nt.chevaux.filter(h => h.numero != null), brut = cs.every(h => h.score_brut != null);
+      const rkC = cs.slice().sort((a, b) => brut ? b.score_brut - a.score_brut : ((b.note_pmu - a.note_pmu) || ((b.proba_pmu || 0) - (a.proba_pmu || 0))));
+      if (rkC.length < 6) return passer('moins de 6 partants');
+      const top = rkC[0], h = data.chevaux.find(x => Number(x.numero) === Number(top.numero));
+      if (!h) return passer('cheval introuvable');
+      const tag = `<b>#${top.numero}</b> ${h.nom || top.nom || ''}`;
+      // 1. historique et dotation
+      const devise = data.debug && data.debug.devise_approx, dot = devise ? 0 : Number((data.course || {}).dotation);
+      const perfs = (h.perfs || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map(x => Number(x.allocation)).filter(x => x > 0).slice(0, 5);
+      const moy = perfs.length >= 3 ? perfs.reduce((a, b) => a + b, 0) / perfs.length : null, ratio = moy && dot > 0 ? moy / dot : null;
+      // 2. ELO : rang de la valeur parmi les partants
+      let rkE = null;
+      if (okElo && dot > 0) {
+        const vals = data.chevaux.map(x => { const st = V.chevaux[_ppCle(x.nom)]; return { n: Number(x.numero), v: st ? _trotValeur(V, st, Math.log(dot), T, x).v : null }; });
+        const me = vals.find(x => x.n === Number(top.numero));
+        if (me && me.v != null) rkE = 1 + vals.filter(x => x.v != null && x.v > me.v).length;
+      }
+      // 3. mouvement de cote relatif au lot
+      const L = _mkAnalyse(data.chevaux), mv = L ? (L.find(e => Number(e.h.numero) === Number(top.numero)) || {}).m : null;
+      const age = Number(h.age), wr = top.driver_win_rate;
+      const crit = [
+        ['Historique ≥ 3 courses', moy != null, moy != null ? `${perfs.length} dernières dotations` : 'moins de 3 courses connues'],
+        ['Âge ≥ 3 ans', age > 2 || !(age > 0), age > 0 ? `${age} ans` : 'âge inconnu (non exclu)'],
+        ['Pas de monte de classe', ratio != null && ratio > 1, ratio != null ? `dotations passées ${fmt(moy)} € vs ${fmt(dot)} € aujourd'hui (×${ratio.toFixed(2).replace('.', ',')})` : (dot > 0 ? 'historique insuffisant' : 'dotation du jour inconnue')],
+        ['Top 4 ELO', rkE != null && rkE <= 4, rkE != null ? `${rkE}${rkE === 1 ? 'er' : 'e'} à l'ELO` : (okElo ? 'valeur ELO indisponible' : 'valeurs_attele.json indisponible')],
+        ['Cote non en hausse > 30 %', !(mv != null && mv > 0.3), mv != null ? `${mv > 0 ? '+' : '−'}${Math.round(Math.abs(mv) * 100)} % vs lot` : 'mouvement non calculable (non exclu)']
+      ];
+      const ok = crit.every(c => c[1]), cote = Number(h.cote) > 0 ? fmt(h.cote) : '–', hr = wr != null && Number(wr) > 25 ? ' 🏇' : '';
+      const lignes = crit.map(c => `<div style="display:flex;gap:8px;padding:3px 10px;font-size:11px"><span style="width:14px;color:${c[1] ? 'var(--green)' : '#d46a6a'}">${c[1] ? '✓' : '✗'}</span><span style="width:170px">${c[0]}</span><span class="pp-q" style="font-size:10px">${c[2]}</span></div>`).join('');
+      if (ok) jouer.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: `#${top.numero} ${h.nom || ''}${hr}`, cote });
+      R.items.push(`<div class="pp-card"${ok ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${ok ? 'var(--green)' : 'var(--text-dim)'};background:${ok ? 'var(--green-dim)' : 'var(--bg3)'}">${ok ? 'JOUER · PLACÉ' : 'PASSER'}</span></div>`
+        + `<div style="padding:6px 10px;font-size:12px;border-top:1px solid var(--border)">n°1 du Conseil : ${tag}${hr} <span class="pp-q" style="font-size:10px">· cote ${cote}${wr != null ? ' · jockey ' + wr + ' % de victoires' : ''}</span></div>${lignes}</div>`);
+    });
+    let nav = '', body = '';
+    for (const [rNum, rd] of Object.entries(byR)) {
+      nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();document.getElementById('eu-R${rNum}').scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.items.length} c.</span></a>`;
+      body += `<section id="eu-R${rNum}" class="pp-reu"><div class="pp-reu-h"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu || ''}</span><span class="pp-reu-c">${rd.items.length} course${rd.items.length > 1 ? 's' : ''}</span></div>${rd.items.join('')}</section>`;
+    }
+    const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>Aide à la décision, pas un système gagnant.</b> Backtest attelé sur 8 mois hors échantillon (≈ 1 200 paris placé simple) : taux de placé ≈ 52-55 %, <b>ROI ≈ 0 %</b> (IC95 % −7 % à +9 %), comme le favori du marché. Aucun avantage démontré sur le marché.</div>`;
+    const resume = jouer.length
+      ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--green-dim)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green);margin-bottom:4px">À JOUER EN PLACÉ SIMPLE (${jouer.length})</div>${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · ${f.txt} <span class="pp-q">· cote ${f.cote}</span></div>`).join('')}</div>`
+      : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune course ne passe tous les filtres : <b>on ne joue pas</b>.</div>`;
+    const info = `Pour chaque course d'attelé, on prend le <b>n°1 du Conseil</b> (score brut du modèle, sans la cote). Il n'est joué que s'il passe <b>les 5 filtres</b> : ≥ 3 courses d'historique · âge ≥ 3 ans · pas de « monte de classe » (moyenne de ses 5 dernières dotations supérieure à celle du jour) · dans le top 4 de l'ELO · cote non montée de plus de 30 % (relatif au lot) depuis la référence. 🏇 = jockey à plus de 25 % de victoires (information : plus de placés, mais pas de meilleur ROI). Filtres choisis par backtest : seuls « monte de classe » et la cote en hausse retirent de vrais perdants.`;
+    el.innerHTML = hdr + bandeau + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + `<div class="pp-nav">${nav}</div>` + body;
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="eurosCharge=false;chargerEuros(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }
 }
 

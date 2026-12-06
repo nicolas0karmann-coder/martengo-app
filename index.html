@@ -4097,14 +4097,18 @@ async function chargerEuros(force) {
     const res = {}, nts = {}; let loaded = 0;
     const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement €€€… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
     upd();
-    for (let i = 0; i < courses.length; i += 3) {
-      await Promise.all(courses.slice(i, i + 3).map(async co => {
-        const k = `${co.r}-${co.c}`;
-        try { const r = await fetch(`${API_URL_PRIMARY}/plat_plus?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) res[k] = await r.json(); } catch (e) {}
-        try { const r = await fetch(`${API_URL_PRIMARY}/notes_pmu?date=${dateStr}&reunion=${co.r}&course=${co.c}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) nts[k] = await r.json(); } catch (e) {}
-        loaded++; upd();
-      }));
+    // chaque appel est retenté (3 essais) ; une 2e passe relance ensuite les courses encore incomplètes
+    const getJ = async url => { for (let t = 0; t < 3; t++) { try { const r = await fetch(url, { signal: AbortSignal.timeout(25000) }); if (r.ok) return await r.json(); } catch (e) {} await new Promise(ok => setTimeout(ok, 700 * (t + 1))); } return null; };
+    const charge = async co => {
+      const k = `${co.r}-${co.c}`, q = `date=${dateStr}&reunion=${co.r}&course=${co.c}`;
+      if (!res[k]) { const j = await getJ(`${API_URL_PRIMARY}/plat_plus?${q}`); if (j) res[k] = j; }
+      if (!nts[k]) { const j = await getJ(`${API_URL_PRIMARY}/notes_pmu?${q}`); if (j) nts[k] = j; }
+    };
+    for (let i = 0; i < courses.length; i += 2) {
+      await Promise.all(courses.slice(i, i + 2).map(async co => { await charge(co); loaded++; upd(); }));
     }
+    const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return !res[k] || !nts[k]; });
+    for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
     eurosCharge = true;
     const V = await chargerValeursEA();
     const hdr = `<div class="dash-refresh"><span>💶 €€€ · attelé · ${courses.length} courses</span><span><input type="date" id="eu-date" value="${dateIso}" onchange="eurosCharge=false;chargerEuros(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="eurosCharge=false;chargerEuros(true)" style="${btn}">↺</button></span></div>`;
@@ -4116,7 +4120,7 @@ async function chargerEuros(force) {
       const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
       const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">attelé</span>`;
       const passer = (msg, h) => R.items.push(`<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${h ? h + ' · ' : ''}${msg}</div></div>`);
-      if (!data || !data.chevaux || !nt || !nt.chevaux) return passer('données indisponibles');
+      if (!data || !data.chevaux || !nt || !nt.chevaux) return passer(`données indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();eurosCharge=false;chargerEuros(true)" style="color:var(--gold-lite)">recharger</a>`);
       // Classement Conseil : score brut du modèle (exposé par l'API) ; à défaut note puis proba
       const cs = nt.chevaux.filter(h => h.numero != null), brut = cs.every(h => h.score_brut != null);
       const rkC = cs.slice().sort((a, b) => brut ? b.score_brut - a.score_brut : ((b.note_pmu - a.note_pmu) || ((b.proba_pmu || 0) - (a.proba_pmu || 0))));

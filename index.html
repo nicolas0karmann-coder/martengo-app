@@ -465,6 +465,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('place')" id="tab-place"><span class="nav-icon">🎗️</span>Placé :)</button>
     <button class="nav-btn" onclick="goTo('marche')" id="tab-marche"><span class="nav-icon">📈</span>Marché cotes</button>
     <button class="nav-btn" onclick="goTo('euros')" id="tab-euros"><span class="nav-icon">💶</span>€€€</button>
+    <button class="nav-btn" onclick="goTo('eurosplat')" id="tab-eurosplat"><span class="nav-icon">💶</span>€€€ Plat</button>
   </nav>
 
   <div id="screens-wrapper">
@@ -653,6 +654,18 @@ input[readonly]{opacity:.5;cursor:default}
           €€€<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">N°1 du Conseil (attelé) filtré · placé simple</small>
           <button class="btn full" onclick="eurosCharge=false;chargerEuros(true)" style="margin-top:16px;font-size:11px">Charger €€€ →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- €€€ PLAT -->
+    <div class="screen" id="screen-eurosplat">
+      <div id="eurosplat-content">
+        <div class="empty">
+          <div class="empty-icon">💶</div>
+          €€€ Plat<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">N°1 du Conseil (plat, France) · hors handicap · placé simple</small>
+          <button class="btn full" onclick="eurosPlatCharge=false;chargerEurosPlat(true)" style="margin-top:16px;font-size:11px">Charger €€€ Plat →</button>
         </div>
       </div>
     </div>
@@ -986,6 +999,7 @@ function goTo(screen) {
   if (screen === 'place') { chargerPlace(); }
   if (screen === 'marche') { chargerMarche(); }
   if (screen === 'euros') { chargerEuros(); }
+  if (screen === 'eurosplat') { chargerEurosPlat(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -4071,6 +4085,97 @@ async function chargerMarche(force) {
     el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:10px;line-height:1.7">${info}</div></details>` + alerte + resume + `<div class="pp-nav">${nav}</div><div style="padding:0 0 20px">${body || '<div class="empty"><div class="empty-icon">📈</div>Aucune course disponible ce jour-là</div>'}</div>`;
   } catch (e) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="marcheCharge=false;chargerMarche(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
+  }
+}
+
+// ── €€€ PLAT : n°1 du Conseil (plat, France) joué en placé simple seulement dans une course HORS HANDICAP (backtest_euros_plat_v2.py) ──
+// Règle de base : course hors handicap · ≥ 8 partants (3 places payées) · n°1 du Conseil (score brut du modèle, sans la cote) · cote non montée de plus de 30 % (relatif au lot).
+// Niveau FORT : + écart de score n°1 − n°2 ≥ EP_ECART (médiane du n°1 sur le calibrage du backtest). Backtest 12 mois, test sur les 6 derniers : hors handicap ≈ 67 % de placé, ROI ≈ +10 % ; + écart fort ≈ 72 %, ROI ≈ +18 %. Non confirmé en conditions réelles.
+const EP_ECART = 0.11;
+let eurosPlatCharge = false;
+async function chargerEurosPlat(force) {
+  if (eurosPlatCharge && !force) return;
+  const el = document.getElementById('eurosplat-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement €€€ Plat…</span></div>';
+  const inp = document.getElementById('ep-date');
+  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
+  const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
+  try {
+    const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+    if (!resp.ok) throw new Error('Programme indisponible');
+    const prog = await resp.json();
+    const tous = (prog.courses || []).filter(c => _grilleDiscDepuisProgramme(c.disc) === 'galop');
+    const courses = tous.filter(c => !_pEtr(c.pays)).map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure }));
+    const nEtr = tous.length - courses.length;
+    const res = {}, nts = {}; let loaded = 0;
+    const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement €€€ Plat… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+    upd();
+    const getJ = async url => { for (let t = 0; t < 3; t++) { try { const r = await fetch(url, { signal: AbortSignal.timeout(25000) }); if (r.ok) return await r.json(); } catch (e) {} await new Promise(ok => setTimeout(ok, 700 * (t + 1))); } return null; };
+    const charge = async co => {
+      const k = `${co.r}-${co.c}`, q = `date=${dateStr}&reunion=${co.r}&course=${co.c}`;
+      if (!nts[k]) { const j = await getJ(`${API_URL_PRIMARY}/notes_pmu?${q}`); if (j) nts[k] = j; }
+      if (nts[k] && nts[k].est_handicap === true) return;      // handicap : on ne charge pas le reste, la course est écartée
+      if (!res[k]) { const j = await getJ(`${API_URL_PRIMARY}/plat_plus?${q}`); if (j) res[k] = j; }
+    };
+    for (let i = 0; i < courses.length; i += 2) {
+      await Promise.all(courses.slice(i, i + 2).map(async co => { await charge(co); loaded++; upd(); }));
+    }
+    const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return !nts[k] || (nts[k].est_handicap !== true && !res[k]); });
+    for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
+    eurosPlatCharge = true;
+    const hdr = `<div class="dash-refresh"><span>💶 €€€ Plat · ${courses.length} courses (France)</span><span><input type="date" id="ep-date" value="${dateIso}" onchange="eurosPlatCharge=false;chargerEurosPlat(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="eurosPlatCharge=false;chargerEurosPlat(true)" style="${btn}">↺</button></span></div>`;
+    const fmt = x => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+    const fmt2 = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const byR = {}, jouer = []; let nHand = 0;
+    courses.sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
+      const k = `${co.r}-${co.c}`, data = res[k], nt = nts[k];
+      const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
+      const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">plat</span>`;
+      const passer = (msg, h) => R.items.push(`<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${h ? h + ' · ' : ''}${msg}</div></div>`);
+      if (!nt || !nt.chevaux) return passer(`données indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();eurosPlatCharge=false;chargerEurosPlat(true)" style="color:var(--gold-lite)">recharger</a>`);
+      if (nt.est_handicap === true) { nHand++; return passer('course à handicap : règle non applicable (le backtest y perd)'); }
+      if (nt.est_handicap === undefined) return passer("statut handicap non fourni par l'API (mise à jour de api.py nécessaire)");
+      if (!data || !data.chevaux) return passer(`données indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();eurosPlatCharge=false;chargerEurosPlat(true)" style="color:var(--gold-lite)">recharger</a>`);
+      const cs = nt.chevaux.filter(h => h.numero != null && h.score_brut != null);
+      if (cs.length < 8 || cs.length < nt.chevaux.filter(h => h.numero != null).length) return passer(cs.length < 8 ? 'moins de 8 partants (3 places non payées)' : 'score du modèle incomplet');
+      const rkC = cs.slice().sort((a, b) => b.score_brut - a.score_brut);
+      const top = rkC[0], h = data.chevaux.find(x => Number(x.numero) === Number(top.numero));
+      if (!h) return passer('cheval introuvable');
+      const tag = `<b>#${top.numero}</b> ${h.nom || top.nom || ''}`;
+      const ecart = top.score_brut - rkC[1].score_brut;
+      const L = _mkAnalyse(data.chevaux), mv = L ? (L.find(e => Number(e.h.numero) === Number(top.numero)) || {}).m : null;
+      const fort = ecart >= EP_ECART, piege = !(mv != null && mv > 0.3);
+      const crit = [
+        ['Course hors handicap', true, `${cs.length} partants`],
+        ['Cote non en hausse > 30 %', piege, mv != null ? `${mv > 0 ? '+' : '−'}${Math.round(Math.abs(mv) * 100)} % vs lot` : 'mouvement non calculable (non exclu)'],
+        ['Écart n°1 − n°2 ≥ ' + fmt2(EP_ECART), fort, `écart ${fmt2(ecart)} (niveau ${fort ? 'FORT' : 'moyen'})`]
+      ];
+      const ok = piege, cote = Number(h.cote) > 0 ? fmt(h.cote) : '–';
+      const lib = !ok ? 'PASSER' : fort ? 'JOUER · FORT' : 'JOUER · MOYEN';
+      const col = !ok ? 'var(--text-dim)' : fort ? 'var(--green)' : 'var(--gold-lite)';
+      const bg = !ok ? 'var(--bg3)' : fort ? 'var(--green-dim)' : 'var(--bg3)';
+      const lignes = crit.map((c, i) => `<div style="display:flex;gap:8px;padding:3px 10px;font-size:11px"><span style="width:14px;color:${c[1] ? 'var(--green)' : (i === 2 ? 'var(--text-dim)' : '#d46a6a')}">${c[1] ? '✓' : (i === 2 ? '–' : '✗')}</span><span style="width:170px">${c[0]}</span><span class="pp-q" style="font-size:10px">${c[2]}</span></div>`).join('');
+      if (ok) jouer.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: `#${top.numero} ${h.nom || ''}`, cote, fort });
+      R.items.push(`<div class="pp-card"${ok ? ` style="border-left-color:${col}"` : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${col};background:${bg}">${lib}</span></div>`
+        + `<div style="padding:6px 10px;font-size:12px;border-top:1px solid var(--border)">n°1 du Conseil : ${tag} <span class="pp-q" style="font-size:10px">· cote ${cote}</span></div>${lignes}</div>`);
+    });
+    let nav = '', body = '';
+    for (const [rNum, rd] of Object.entries(byR)) {
+      const nJ = rd.items.filter(x => x.includes('JOUER ·')).length;
+      nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();const e=document.getElementById('ep-R${rNum}');e.open=true;e.scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.items.length} c.${nJ ? ' · ' + nJ + '✓' : ''}</span></a>`;
+      body += `<details id="ep-R${rNum}" class="pp-reu"${nJ ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu || ''}</span><span class="pp-reu-c">${rd.items.length} course${rd.items.length > 1 ? 's' : ''}${nJ ? ' · ' + nJ + ' à jouer' : ''}</span><span style="margin-left:auto;font-size:12px;color:var(--gold-lite)">▾</span></summary>${rd.items.join('')}</details>`;
+    }
+    const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>Aide à la décision, pas un système gagnant.</b> Backtest plat (France, 12 mois de Conseil rejoué ; test sur les 6 derniers mois) : hors handicap ≈ 67 % de placé, ROI ≈ +10 % ; avec écart fort ≈ 72 % de placé, ROI ≈ +18 % (IC95 % +5 à +30). <b>Non confirmé en conditions réelles</b> : séries perdantes possibles, mois de sept.-oct. 2026 plus faibles. Le gain vient des chevaux à cote ≥ 2,5 ; sur les gros favoris il est quasi nul.</div>`;
+    const resume = jouer.length
+      ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--green-dim)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green);margin-bottom:4px">À JOUER EN PLACÉ SIMPLE (${jouer.length} · dont ${jouer.filter(f => f.fort).length} fort${jouer.filter(f => f.fort).length > 1 ? 's' : ''})</div>${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · ${f.txt} <span class="pp-q">· cote ${f.cote}</span> <span style="font-size:9px;color:${f.fort ? 'var(--green)' : 'var(--gold-lite)'}">${f.fort ? 'FORT' : 'MOYEN'}</span></div>`).join('')}</div>`
+      : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune course ne passe la règle : <b>on ne joue pas</b>.</div>`;
+    const info = `Pour chaque course de plat <b>en France</b>${nEtr ? ` (${nEtr} course${nEtr > 1 ? 's' : ''} étrangère${nEtr > 1 ? 's' : ''} ignorée${nEtr > 1 ? 's' : ''} : non backtestées)` : ''}, on prend le <b>n°1 du Conseil</b> (score brut du modèle, sans la cote). Il est joué seulement si la course est <b>hors handicap</b> (${nHand} handicap${nHand > 1 ? 's' : ''} écarté${nHand > 1 ? 's' : ''} aujourd'hui), avec au moins 8 partants, et si sa cote n'est pas montée de plus de 30 % (relatif au lot). Niveau <b>FORT</b> : l'écart de score entre le n°1 et le n°2 atteint ${fmt2(EP_ECART)} (médiane du backtest). MOYEN : règle de base seulement. En handicap, la règle perd au backtest (≈ −10 %) : le handicapeur égalise les chances, la forme passée y prédit moins bien. Le seuil ${fmt2(EP_ECART)} vient du Conseil rejoué : l'échelle du score de production peut différer légèrement.`;
+    el.innerHTML = hdr + bandeau + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + `<div class="pp-nav">${nav}</div>` + (body || '<div class="empty"><div class="empty-icon">💶</div>Aucune course de plat française ce jour-là</div>');
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="eurosPlatCharge=false;chargerEurosPlat(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }
 }
 

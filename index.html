@@ -3857,10 +3857,11 @@ function _ppRenderCourse(co, data, evals) {
 
 async function chargerPlatPlus() {
   if (platPlusCharge) return;
+  const inp = document.getElementById('pp-date');
+  const dSel = inp && inp.value;      // lu AVANT de vider l'écran (sinon le champ date disparaît et on retombe sur aujourd'hui)
   const el = document.getElementById('platplus-content');
   el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Plat+++…</span></div>';
-  const inp = document.getElementById('pp-date');
-  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date();
   const pad = n => String(n).padStart(2, '0');
   const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
   const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
@@ -3924,10 +3925,11 @@ async function chargerPlatPlus() {
 // ── ELO PLAT : pour chaque course Plat, classement des partants par VALEUR (la même que dans Plat+++) ──
 async function chargerEloPlat(force) {
   if (eloPlatCharge && !force) return;
+  const inp = document.getElementById('elo-date');
+  const dSel = inp && inp.value;      // lu AVANT de vider l'écran (sinon le champ date disparaît et on retombe sur aujourd'hui)
   const el = document.getElementById('eloplat-content');
   el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement ELO PLAT…</span></div>';
-  const inp = document.getElementById('elo-date');
-  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date();
   const pad = n => String(n).padStart(2, '0');
   const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
   const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
@@ -4364,10 +4366,11 @@ function _plAnalyse(chev, vals, C, nMin) {
 }
 async function chargerPlace(force) {
   if (placeCharge && !force) return;
+  const inp = document.getElementById('pl-date');
+  const dSel = inp && inp.value;      // lu AVANT de vider l'écran (sinon le champ date disparaît et on retombe sur aujourd'hui)
   const el = document.getElementById('place-content');
   el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Placé…</span></div>';
-  const inp = document.getElementById('pl-date');
-  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date();
   const pad = n => String(n).padStart(2, '0');
   const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
   const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
@@ -4478,10 +4481,11 @@ function _trotValeur(V, st, lnD, T, ch) {
 function _eaValeur(V, st, lnD, T, ch) { return _trotValeur(V, st, lnD, T, ch); }
 async function chargerEloAttele(force) {
   if (eloAtteleCharge && !force) return;
+  const inp = document.getElementById('ea-date');
+  const dSel = inp && inp.value;      // lu AVANT de vider l'écran (sinon le champ date disparaît et on retombe sur aujourd'hui)
   const el = document.getElementById('eloattele-content');
   el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement ELO ATTELÉ…</span></div>';
-  const inp = document.getElementById('ea-date');
-  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date();
   const pad = n => String(n).padStart(2, '0');
   const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
   const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
@@ -4563,10 +4567,11 @@ async function chargerValeursEM() {
 function _emValeur(V, st, lnD, T, ch) { return _trotValeur(V, st, lnD, T, ch); }
 async function chargerEloMonte(force) {
   if (eloMonteCharge && !force) return;
+  const inp = document.getElementById('em-date');
+  const dSel = inp && inp.value;      // lu AVANT de vider l'écran (sinon le champ date disparaît et on retombe sur aujourd'hui)
   const el = document.getElementById('elomonte-content');
   el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement ELO MONTÉ…</span></div>';
-  const inp = document.getElementById('em-date');
-  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date();
   const pad = n => String(n).padStart(2, '0');
   const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
   const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
@@ -4645,10 +4650,11 @@ function _dotCourt(v) {   // 25000 → 25k · 12500 → 12,5k · 800 → 800
 }
 async function chargerDot(force) {
   if (dotCharge && !force) return;
+  const inp = document.getElementById('dot-date');
+  const dSel = inp && inp.value;      // lu AVANT de vider l'écran (sinon le champ date disparaît et on retombe sur aujourd'hui)
   const el = document.getElementById('dot-content');
   el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Dot…</span></div>';
-  const inp = document.getElementById('dot-date');
-  const d0 = inp && inp.value ? new Date(inp.value + 'T12:00:00') : new Date();
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date();
   const pad = n => String(n).padStart(2, '0');
   const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear();
   const dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());

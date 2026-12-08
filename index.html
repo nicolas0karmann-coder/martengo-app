@@ -4140,14 +4140,26 @@ async function chargerEurosPlat(force) {
         nHand++;
         // Repère H4 (backtest_handicap_erreurs.py) : gagnant de sa dernière course il y a ≤ 21 j, valeur handicap inchangée (pas encore pénalisé). NON validé : 92 paris au test, IC95 % −27 % à +53 %.
         const dJ = Date.parse(dateIso + 'T00:00:00Z') / 864e5, rep = [], ecarte = [];
+        // valeur handicap absente de l'API pour un cheval : ESTIMÉE à partir de son poids, avec l'échelle poids ↔ valeur des autres partants de la course
+        const okVP = nt.chevaux.filter(y => Number(y.handicap_valeur) > 0 && Number(y.handicap_poids) > 0);
+        let vEst = null;
+        if (okVP.length >= 4) {
+          const mv = okVP.reduce((a, y) => a + Number(y.handicap_valeur), 0) / okVP.length, mp = okVP.reduce((a, y) => a + Number(y.handicap_poids), 0) / okVP.length;
+          const sxy = okVP.reduce((a, y) => a + (Number(y.handicap_valeur) - mv) * (Number(y.handicap_poids) - mp), 0), sxx = okVP.reduce((a, y) => a + (Number(y.handicap_valeur) - mv) ** 2, 0);
+          const pente = sxx > 0 ? sxy / sxx : 0;
+          if (pente > 0) vEst = p => Math.round((mv + (p - mp) / pente) * 2) / 2;      // arrondi au demi-point
+        }
         if (data && data.chevaux) nt.chevaux.forEach(x => {
           const hp = data.chevaux.find(y => Number(y.numero) === Number(x.numero)); if (!hp) return;
           const prev = (hp.perfs || []).filter(p => p.date && p.date < dateIso).sort((p, q) => q.date.localeCompare(p.date))[0];
           if (!prev || prev.rang !== 1) return;
-          const j = dJ - Date.parse(prev.date + 'T00:00:00Z') / 864e5, hv = Number(x.handicap_valeur), hvp = Number(x.hv_prec);
+          const j = dJ - Date.parse(prev.date + 'T00:00:00Z') / 864e5, hvp = Number(x.hv_prec);
+          let hv = Number(x.handicap_valeur), est = false;
+          if (!(hv > 0) && vEst && Number(x.handicap_poids) > 0) { hv = vEst(Number(x.handicap_poids)); est = true; }
           if (!(j <= 21)) return;
-          if (!(hv > 0 && hvp > 0 && Math.abs(hv - hvp) < 0.01)) {      // gagnant récent ÉCARTÉ : on dit pourquoi
-            ecarte.push(`#${x.numero} ${hp.nom || x.nom || ''} (gagné il y a ${Math.round(j)} j) : ` + (!(hv > 0) ? 'valeur handicap du jour inconnue' : !(hvp > 0) ? "valeur de sa dernière course inconnue (historique de l'API pas à jour ?)" : `valeur ${hv > hvp ? 'déjà relevée' : 'baissée'} (${fmt(hvp)} → ${fmt(hv)})`));
+          const tol = est ? 0.5 : 0.01;      // valeur estimée : ± un demi-point
+          if (!(hv > 0 && hvp > 0 && Math.abs(hv - hvp) <= tol)) {      // gagnant récent ÉCARTÉ : on dit pourquoi
+            ecarte.push(`#${x.numero} ${hp.nom || x.nom || ''} (gagné il y a ${Math.round(j)} j) : ` + (!(hv > 0) ? "valeur handicap du jour absente de l'API (et non estimable)" : !(hvp > 0) ? "valeur de sa dernière course inconnue (historique de l'API pas à jour ?)" : `valeur ${hv > hvp ? 'déjà relevée' : 'baissée'} (${fmt(hvp)} → ${fmt(hv)}${est ? ' estimée d’après son poids' : ''})`));
             return;
           }
           const rg = n => n == null ? '–' : n + (n === 1 ? 'er' : 'e');
@@ -4163,7 +4175,7 @@ async function chargerEurosPlat(force) {
           const al = (hp.perfs || []).filter(p => p.date && p.date < dateIso).sort((p, q) => q.date.localeCompare(p.date)).map(p => Number(p.allocation)).filter(v => v > 0).slice(0, 5);
           const moy = al.length >= 3 ? al.reduce((a, b) => a + b, 0) / al.length : null, ra = moy && dot > 0 ? moy / dot : null;
           const dTxt = ra != null ? `dot. 5 dern. ${fmt(Math.round(moy))} € vs ${fmt(dot)} € (×${ra.toFixed(2).replace('.', ',')}${ra <= 1 ? ' : monte de classe' : ' : descend'})` : 'dot. passées inconnues';
-          rep.push(`<b>#${x.numero} ${hp.nom || x.nom || ''}</b> · gagné il y a ${Math.round(j)} j, valeur ${fmt(hv)} inchangée · Conseil ${rg(rC)} · ELO ${rg(rE)} · ${dTxt}`);
+          rep.push(`<b>#${x.numero} ${hp.nom || x.nom || ''}</b> · gagné il y a ${Math.round(j)} j, valeur ${fmt(hv)} inchangée${est ? ' (<b>estimée</b> d’après son poids : à vérifier)' : ''} · Conseil ${rg(rC)} · ELO ${rg(rE)} · ${dTxt}`);
         });
         if (rep.length) reperes.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: rep.join('<br>') });
         return passer('course à handicap : règle non applicable (le backtest y perd)' + (rep.length ? `<br><span style="color:var(--text-mid)">👁 Repère (non joué) : ${rep.join('<br>')}</span>` : '') + (ecarte.length ? `<br><span style="color:var(--text-dim)">Gagnant récent non retenu : ${ecarte.join('<br>')}</span>` : ''));

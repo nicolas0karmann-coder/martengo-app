@@ -4139,13 +4139,17 @@ async function chargerEurosPlat(force) {
       if (nt.est_handicap === true) {
         nHand++;
         // Repère H4 (backtest_handicap_erreurs.py) : gagnant de sa dernière course il y a ≤ 21 j, valeur handicap inchangée (pas encore pénalisé). NON validé : 92 paris au test, IC95 % −27 % à +53 %.
-        const dJ = Date.parse(dateIso + 'T00:00:00Z') / 864e5, rep = [];
+        const dJ = Date.parse(dateIso + 'T00:00:00Z') / 864e5, rep = [], ecarte = [];
         if (data && data.chevaux) nt.chevaux.forEach(x => {
           const hp = data.chevaux.find(y => Number(y.numero) === Number(x.numero)); if (!hp) return;
           const prev = (hp.perfs || []).filter(p => p.date && p.date < dateIso).sort((p, q) => q.date.localeCompare(p.date))[0];
           if (!prev || prev.rang !== 1) return;
           const j = dJ - Date.parse(prev.date + 'T00:00:00Z') / 864e5, hv = Number(x.handicap_valeur), hvp = Number(x.hv_prec);
-          if (!(j <= 21 && hv > 0 && hvp > 0 && Math.abs(hv - hvp) < 0.01)) return;
+          if (!(j <= 21)) return;
+          if (!(hv > 0 && hvp > 0 && Math.abs(hv - hvp) < 0.01)) {      // gagnant récent ÉCARTÉ : on dit pourquoi
+            ecarte.push(`#${x.numero} ${hp.nom || x.nom || ''} (gagné il y a ${Math.round(j)} j) : ` + (!(hv > 0) ? 'valeur handicap du jour inconnue' : !(hvp > 0) ? "valeur de sa dernière course inconnue (historique de l'API pas à jour ?)" : `valeur ${hv > hvp ? 'déjà relevée' : 'baissée'} (${fmt(hvp)} → ${fmt(hv)})`));
+            return;
+          }
           const rg = n => n == null ? '–' : n + (n === 1 ? 'er' : 'e');
           // rang Conseil (score brut)
           const sc = nt.chevaux.filter(y => y.score_brut != null), rC = x.score_brut != null ? 1 + sc.filter(y => y.score_brut > x.score_brut).length : null;
@@ -4162,7 +4166,7 @@ async function chargerEurosPlat(force) {
           rep.push(`<b>#${x.numero} ${hp.nom || x.nom || ''}</b> · gagné il y a ${Math.round(j)} j, valeur ${fmt(hv)} inchangée · Conseil ${rg(rC)} · ELO ${rg(rE)} · ${dTxt}`);
         });
         if (rep.length) reperes.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: rep.join('<br>') });
-        return passer('course à handicap : règle non applicable (le backtest y perd)' + (rep.length ? `<br><span style="color:var(--text-mid)">👁 Repère (non joué) : ${rep.join('<br>')}</span>` : ''));
+        return passer('course à handicap : règle non applicable (le backtest y perd)' + (rep.length ? `<br><span style="color:var(--text-mid)">👁 Repère (non joué) : ${rep.join('<br>')}</span>` : '') + (ecarte.length ? `<br><span style="color:var(--text-dim)">Gagnant récent non retenu : ${ecarte.join('<br>')}</span>` : ''));
       }
       if (nt.est_handicap === undefined) return passer("statut handicap non fourni par l'API (mise à jour de api.py nécessaire)");
       if (!data || !data.chevaux) return passer(`données indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();eurosPlatCharge=false;chargerEurosPlat(true)" style="color:var(--gold-lite)">recharger</a>`);

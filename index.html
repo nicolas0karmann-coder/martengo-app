@@ -4117,26 +4117,53 @@ async function chargerEurosPlat(force) {
     const charge = async co => {
       const k = `${co.r}-${co.c}`, q = `date=${dateStr}&reunion=${co.r}&course=${co.c}`;
       if (!nts[k]) { const j = await getJ(`${API_URL_PRIMARY}/notes_pmu?${q}`); if (j) nts[k] = j; }
-      if (nts[k] && nts[k].est_handicap === true) return;      // handicap : on ne charge pas le reste, la course est écartée
       if (!res[k]) { const j = await getJ(`${API_URL_PRIMARY}/plat_plus?${q}`); if (j) res[k] = j; }
     };
     for (let i = 0; i < courses.length; i += 2) {
       await Promise.all(courses.slice(i, i + 2).map(async co => { await charge(co); loaded++; upd(); }));
     }
-    const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return !nts[k] || (nts[k].est_handicap !== true && !res[k]); });
+    const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return !nts[k] || !res[k]; });
     for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
     eurosPlatCharge = true;
     const hdr = `<div class="dash-refresh"><span>💶 €€€ Plat · ${courses.length} courses (France)</span><span><input type="date" id="ep-date" value="${dateIso}" onchange="eurosPlatCharge=false;chargerEurosPlat(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="eurosPlatCharge=false;chargerEurosPlat(true)" style="${btn}">↺</button></span></div>`;
     const fmt = x => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
     const fmt2 = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const byR = {}, jouer = []; let nHand = 0;
+    const VP = await chargerValeursPP(), TJ = Date.parse(dateIso + 'T00:00:00Z') / 864e5;
+    const byR = {}, jouer = [], reperes = []; let nHand = 0;
     courses.sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
       const k = `${co.r}-${co.c}`, data = res[k], nt = nts[k];
       const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
       const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">plat</span>`;
       const passer = (msg, h) => R.items.push(`<div class="pp-card"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${h ? h + ' · ' : ''}${msg}</div></div>`);
       if (!nt || !nt.chevaux) return passer(`données indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();eurosPlatCharge=false;chargerEurosPlat(true)" style="color:var(--gold-lite)">recharger</a>`);
-      if (nt.est_handicap === true) { nHand++; return passer('course à handicap : règle non applicable (le backtest y perd)'); }
+      if (nt.est_handicap === true) {
+        nHand++;
+        // Repère H4 (backtest_handicap_erreurs.py) : gagnant de sa dernière course il y a ≤ 21 j, valeur handicap inchangée (pas encore pénalisé). NON validé : 92 paris au test, IC95 % −27 % à +53 %.
+        const dJ = Date.parse(dateIso + 'T00:00:00Z') / 864e5, rep = [];
+        if (data && data.chevaux) nt.chevaux.forEach(x => {
+          const hp = data.chevaux.find(y => Number(y.numero) === Number(x.numero)); if (!hp) return;
+          const prev = (hp.perfs || []).filter(p => p.date && p.date < dateIso).sort((p, q) => q.date.localeCompare(p.date))[0];
+          if (!prev || prev.rang !== 1) return;
+          const j = dJ - Date.parse(prev.date + 'T00:00:00Z') / 864e5, hv = Number(x.handicap_valeur), hvp = Number(x.hv_prec);
+          if (!(j <= 21 && hv > 0 && hvp > 0 && Math.abs(hv - hvp) < 0.01)) return;
+          const rg = n => n == null ? '–' : n + (n === 1 ? 'er' : 'e');
+          // rang Conseil (score brut)
+          const sc = nt.chevaux.filter(y => y.score_brut != null), rC = x.score_brut != null ? 1 + sc.filter(y => y.score_brut > x.score_brut).length : null;
+          // rang ELO plat (valeur de l'onglet ELO PLAT)
+          let rE = null; const dot = (data.debug && data.debug.devise_approx) ? 0 : Number((data.course || {}).dotation);
+          if (VP && VP.chevaux && TJ >= VP.t0 && dot > 0) {
+            const vs = data.chevaux.map(y => { const st = VP.chevaux[_ppCle(y.nom)]; return { n: Number(y.numero), v: st ? _ppValeurCheval(VP, st, Math.log(dot), y.poids_jour != null ? Number(y.poids_jour) : NaN, TJ).v : null }; });
+            const me = vs.find(y => y.n === Number(x.numero)); if (me && me.v != null) rE = 1 + vs.filter(y => y.v != null && y.v > me.v).length;
+          }
+          // dotation moyenne des 5 dernières courses vs dotation du jour
+          const al = (hp.perfs || []).filter(p => p.date && p.date < dateIso).sort((p, q) => q.date.localeCompare(p.date)).map(p => Number(p.allocation)).filter(v => v > 0).slice(0, 5);
+          const moy = al.length >= 3 ? al.reduce((a, b) => a + b, 0) / al.length : null, ra = moy && dot > 0 ? moy / dot : null;
+          const dTxt = ra != null ? `dot. 5 dern. ${fmt(Math.round(moy))} € vs ${fmt(dot)} € (×${ra.toFixed(2).replace('.', ',')}${ra <= 1 ? ' : monte de classe' : ' : descend'})` : 'dot. passées inconnues';
+          rep.push(`<b>#${x.numero} ${hp.nom || x.nom || ''}</b> · gagné il y a ${Math.round(j)} j, valeur ${fmt(hv)} inchangée · Conseil ${rg(rC)} · ELO ${rg(rE)} · ${dTxt}`);
+        });
+        if (rep.length) reperes.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: rep.join('<br>') });
+        return passer('course à handicap : règle non applicable (le backtest y perd)' + (rep.length ? `<br><span style="color:var(--text-mid)">👁 Repère (non joué) : ${rep.join('<br>')}</span>` : ''));
+      }
       if (nt.est_handicap === undefined) return passer("statut handicap non fourni par l'API (mise à jour de api.py nécessaire)");
       if (!data || !data.chevaux) return passer(`données indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();eurosPlatCharge=false;chargerEurosPlat(true)" style="color:var(--gold-lite)">recharger</a>`);
       const cs = nt.chevaux.filter(h => h.numero != null && h.score_brut != null);
@@ -4172,8 +4199,9 @@ async function chargerEurosPlat(force) {
     const resume = jouer.length
       ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--green-dim)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green);margin-bottom:4px">À JOUER EN PLACÉ SIMPLE (${jouer.length} · dont ${jouer.filter(f => f.fort).length} fort${jouer.filter(f => f.fort).length > 1 ? 's' : ''})</div>${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · ${f.txt} <span class="pp-q">· cote ${f.cote}</span> <span style="font-size:9px;color:${f.fort ? 'var(--green)' : 'var(--gold-lite)'}">${f.fort ? 'FORT' : 'MOYEN'}</span></div>`).join('')}</div>`
       : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune course ne passe la règle : <b>on ne joue pas</b>.</div>`;
-    const info = `Pour chaque course de plat <b>en France</b>${nEtr ? ` (${nEtr} course${nEtr > 1 ? 's' : ''} étrangère${nEtr > 1 ? 's' : ''} ignorée${nEtr > 1 ? 's' : ''} : non backtestées)` : ''}, on prend le <b>n°1 du Conseil</b> (score brut du modèle, sans la cote). Il est joué seulement si la course est <b>hors handicap</b> (${nHand} handicap${nHand > 1 ? 's' : ''} écarté${nHand > 1 ? 's' : ''} aujourd'hui), avec au moins 8 partants, et si sa cote n'est pas montée de plus de 30 % (relatif au lot). Niveau <b>FORT</b> : l'écart de score entre le n°1 et le n°2 atteint ${fmt2(EP_ECART)} (médiane du backtest). MOYEN : règle de base seulement. En handicap, la règle perd au backtest (≈ −10 %) : le handicapeur égalise les chances, la forme passée y prédit moins bien. Le seuil ${fmt2(EP_ECART)} vient du Conseil rejoué : l'échelle du score de production peut différer légèrement.`;
-    el.innerHTML = hdr + bandeau + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + `<div class="pp-nav">${nav}</div>` + (body || '<div class="empty"><div class="empty-icon">💶</div>Aucune course de plat française ce jour-là</div>');
+    const blocRep = reperes.length ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--text-dim);margin-bottom:4px">👁 REPÈRES HANDICAP · NON JOUÉS (${reperes.length})</div>${reperes.map(f => `<div style="font-size:11px;padding:2px 0;color:var(--text-mid)"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · ${f.txt}</div>`).join('')}</div>` : '';
+    const info = `Pour chaque course de plat <b>en France</b>${nEtr ? ` (${nEtr} course${nEtr > 1 ? 's' : ''} étrangère${nEtr > 1 ? 's' : ''} ignorée${nEtr > 1 ? 's' : ''} : non backtestées)` : ''}, on prend le <b>n°1 du Conseil</b> (score brut du modèle, sans la cote). Il est joué seulement si la course est <b>hors handicap</b> (${nHand} handicap${nHand > 1 ? 's' : ''} écarté${nHand > 1 ? 's' : ''} aujourd'hui), avec au moins 8 partants, et si sa cote n'est pas montée de plus de 30 % (relatif au lot). Niveau <b>FORT</b> : l'écart de score entre le n°1 et le n°2 atteint ${fmt2(EP_ECART)} (médiane du backtest). MOYEN : règle de base seulement. En handicap, la règle perd au backtest (≈ −10 %) : le handicapeur égalise les chances, la forme passée y prédit moins bien. Le seuil ${fmt2(EP_ECART)} vient du Conseil rejoué : l'échelle du score de production peut différer légèrement.<br><br><b>👁 Repère handicap (non joué)</b> : cheval qui a <b>gagné sa dernière course il y a 21 jours ou moins</b> et dont la valeur handicap n'a <b>pas encore été relevée</b>. Au backtest il place ≈ 6 points de plus que ce que la cote laisse attendre, mais sur trop peu de cas pour conclure (92 paris au test, ROI entre −27 % et +53 %). Affiché pour l'observer, pas pour le jouer.`;
+    el.innerHTML = hdr + bandeau + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + blocRep + `<div class="pp-nav">${nav}</div>` + (body || '<div class="empty"><div class="empty-icon">💶</div>Aucune course de plat française ce jour-là</div>');
   } catch (e) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="eurosPlatCharge=false;chargerEurosPlat(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }

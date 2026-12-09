@@ -3904,7 +3904,7 @@ async function chargerPlatPlus() {
     }
     const cles = dbg && dbg.cles_perf && dbg.cles_perf.length ? dbg.cles_perf.join(', ') : 'aucune (performances non reçues)';
     el.innerHTML = `<div class="dash-refresh"><span>🏇 Plat+++ · ${courses.length} courses · ${nBase} base(s)</span>
-      <span><input type="date" id="pp-date" value="${dateIso}" onchange="platPlusCharge=false;chargerPlatPlus()" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
+      <span><input type="date" id="pp-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){platPlusCharge=false;chargerPlatPlus()}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
       <button onclick="platPlusCharge=false;chargerPlatPlus()" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>
       <details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary>
       <div style="padding:6px 14px 10px;font-family:'Space Mono',monospace;font-size:11px;color:var(--text-dim);line-height:1.7">
@@ -3953,7 +3953,7 @@ async function chargerEloPlat(force) {
       PP_JOUR = { date: dateIso, courses, res };
     }
     const hdr = `<div class="dash-refresh"><span>📈 ELO PLAT · ${courses.length} courses</span>
-      <span><input type="date" id="elo-date" value="${dateIso}" onchange="eloPlatCharge=false;chargerEloPlat(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
+      <span><input type="date" id="elo-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){eloPlatCharge=false;chargerEloPlat(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
       <button onclick="eloPlatCharge=false;chargerEloPlat(true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>`;
     if (!courses.length) { eloPlatCharge = true; el.innerHTML = hdr + `<div class="empty"><div class="empty-icon">📈</div>Aucune course PLAT le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}</div>`; return; }
     eloPlatCharge = true;
@@ -4056,7 +4056,7 @@ async function chargerMarche(force) {
     }
     marcheCharge = true;
     const maintenant = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    const hdr = `<div class="dash-refresh"><span>📈 Marché cotes · relevé de ${maintenant}</span><span><input type="date" id="mk-date" value="${dateIso}" onchange="marcheCharge=false;chargerMarche(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="marcheCharge=false;chargerMarche(true)" style="${btn}">↺</button></span></div>`;
+    const hdr = `<div class="dash-refresh"><span>📈 Marché cotes · relevé de ${maintenant}</span><span><input type="date" id="mk-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){marcheCharge=false;chargerMarche(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="marcheCharge=false;chargerMarche(true)" style="${btn}">↺</button></span></div>`;
     const fmt = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const pc = m => (m > 0 ? '+' : '−') + Math.round(Math.abs(m) * 100) + ' %';
     const ligne = (e, sens) => `<div style="display:flex;gap:8px;align-items:baseline;padding:5px 10px;border-top:1px solid var(--border);font-size:12px"><span style="width:14px;color:${sens < 0 ? 'var(--green)' : '#d46a6a'}">${sens < 0 ? '▼' : '▲'}</span><span style="flex:1"><b>#${e.h.numero}</b> ${e.h.nom || ''}</span><span style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-mid)">${fmt(e.h.cote_ref)} → <b>${fmt(e.h.cote)}</b></span><span style="width:46px;text-align:right;font-family:'Space Mono',monospace;font-size:10px;color:${sens < 0 ? 'var(--green)' : '#d46a6a'}">${pc(e.m)}</span></div>`;
@@ -4129,7 +4129,7 @@ async function chargerEurosPlat(force) {
     const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return !nts[k] || !res[k]; });
     for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
     eurosPlatCharge = true;
-    const hdr = `<div class="dash-refresh"><span>💶 €€€ Plat · ${courses.length} courses (France)</span><span><input type="date" id="ep-date" value="${dateIso}" onchange="eurosPlatCharge=false;chargerEurosPlat(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="eurosPlatCharge=false;chargerEurosPlat(true)" style="${btn}">↺</button></span></div>`;
+    const hdr = `<div class="dash-refresh"><span>💶 €€€ Plat · ${courses.length} courses (France)</span><span><input type="date" id="ep-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){eurosPlatCharge=false;chargerEurosPlat(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="eurosPlatCharge=false;chargerEurosPlat(true)" style="${btn}">↺</button></span></div>`;
     const fmt = x => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
     const fmt2 = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const VP = await chargerValeursPP(), TJ = Date.parse(dateIso + 'T00:00:00Z') / 864e5;
@@ -4256,7 +4256,7 @@ async function chargerEuros(force) {
     for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
     eurosCharge = true;
     const V = await chargerValeursEA();
-    const hdr = `<div class="dash-refresh"><span>💶 €€€ · attelé · ${courses.length} courses</span><span><input type="date" id="eu-date" value="${dateIso}" onchange="eurosCharge=false;chargerEuros(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="eurosCharge=false;chargerEuros(true)" style="${btn}">↺</button></span></div>`;
+    const hdr = `<div class="dash-refresh"><span>💶 €€€ · attelé · ${courses.length} courses</span><span><input type="date" id="eu-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){eurosCharge=false;chargerEuros(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="eurosCharge=false;chargerEuros(true)" style="${btn}">↺</button></span></div>`;
     const okElo = !!(V && V.chevaux && T >= V.t0);
     const fmt = x => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
     const byR = {}, jouer = [];
@@ -4395,7 +4395,7 @@ async function chargerPlace(force) {
       }));
     }
     placeCharge = true;
-    const hdr = `<div class="dash-refresh"><span>🎗️ Placé · ${courses.length} courses</span><span><input type="date" id="pl-date" value="${dateIso}" onchange="placeCharge=false;chargerPlace(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="placeCharge=false;chargerPlace(true)" style="${btn}">↺</button></span></div>`;
+    const hdr = `<div class="dash-refresh"><span>🎗️ Placé · ${courses.length} courses</span><span><input type="date" id="pl-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){placeCharge=false;chargerPlace(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="placeCharge=false;chargerPlace(true)" style="${btn}">↺</button></span></div>`;
     await chargerPaysModeles(courses.filter(c => c.d === 'plat').map(c => c.p));
     const V = {}, C = {};
     V.attele = await chargerValeursEA(); V.monte = await chargerValeursEM(); V.plat = await chargerValeursPP();
@@ -4507,7 +4507,7 @@ async function chargerEloAttele(force) {
       }));
     }
     const hdr = `<div class="dash-refresh"><span>🐎 ELO ATTELÉ · ${courses.length} courses</span>
-      <span><input type="date" id="ea-date" value="${dateIso}" onchange="eloAtteleCharge=false;chargerEloAttele(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
+      <span><input type="date" id="ea-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){eloAtteleCharge=false;chargerEloAttele(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
       <button onclick="eloAtteleCharge=false;chargerEloAttele(true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>`;
     if (!courses.length) { eloAtteleCharge = true; el.innerHTML = hdr + `<div class="empty"><div class="empty-icon">🐎</div>Aucune course attelée le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}</div>`; return; }
     eloAtteleCharge = true;
@@ -4593,7 +4593,7 @@ async function chargerEloMonte(force) {
       }));
     }
     const hdr = `<div class="dash-refresh"><span>🏇 ELO MONTÉ · ${courses.length} courses</span>
-      <span><input type="date" id="em-date" value="${dateIso}" onchange="eloMonteCharge=false;chargerEloMonte(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
+      <span><input type="date" id="em-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){eloMonteCharge=false;chargerEloMonte(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
       <button onclick="eloMonteCharge=false;chargerEloMonte(true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>`;
     if (!courses.length) { eloMonteCharge = true; el.innerHTML = hdr + `<div class="empty"><div class="empty-icon">🏇</div>Aucune course montée le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}</div>`; return; }
     eloMonteCharge = true;
@@ -4684,7 +4684,7 @@ async function chargerDot(force) {
       }));
     }
     const hdr = `<div class="dash-refresh"><span>💶 Dot · ${courses.length} courses</span>
-      <span><input type="date" id="dot-date" value="${dateIso}" onchange="dotCharge=false;chargerDot(true)" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
+      <span><input type="date" id="dot-date" value="${dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){dotCharge=false;chargerDot(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px">
       <button onclick="dotCharge=false;chargerDot(true)" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:'Space Mono',monospace;font-size:8px;cursor:pointer">↺</button></span></div>`;
     if (!courses.length) { dotCharge = true; el.innerHTML = hdr + `<div class="empty"><div class="empty-icon">💶</div>Aucune course Plat / Attelé / Monté le ${pad(d0.getDate())}/${pad(d0.getMonth() + 1)}</div>`; return; }
     dotCharge = true;

@@ -4341,17 +4341,20 @@ let drzCharge = false, drzEtat = null, _drzSansRoute = false;
 function _drzCalc(sg, sp, tp, trj, a) {
   const n = sg.length, nz = v => { const s = v.reduce((x, y) => x + y, 0); return v.map(x => x / s); };
   const p = nz(sg.map(x => Math.pow(x, a))), q2 = nz(p.map(x => Math.pow(x, DRZ_L2))), q3 = nz(p.map(x => Math.pow(x, DRZ_L3)));
-  const pl = new Array(n).fill(0), ev = new Array(n).fill(0), net = trj * (tp + DRZ_MISE);
+  const pl = new Array(n).fill(0), ev = new Array(n).fill(0), net = trj * (tp + DRZ_MISE), dv = Array.from({ length: n }, () => []);
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     if (j === i) continue;
     const pij = p[i] * q2[j] / (1 - q2[i]);
     for (let k = 0; k < n; k++) {
       if (k === i || k === j) continue;
       const pr = pij * q3[k] / Math.max(1e-9, 1 - q3[i] - q3[j]), S = sp[i] + sp[j] + sp[k] + DRZ_MISE;
-      for (const x of [i, j, k]) { const d = Math.max(DRZ_MINI, Math.floor((1 + (net - S) / (3 * (sp[x] + DRZ_MISE))) * 10 + 1e-9) / 10); pl[x] += pr; ev[x] += pr * d; }
+      for (const x of [i, j, k]) { const d = Math.max(DRZ_MINI, Math.floor((1 + (net - S) / (3 * (sp[x] + DRZ_MISE))) * 10 + 1e-9) / 10); pl[x] += pr; ev[x] += pr * d; dv[x].push([d, pr]); }
     }
   }
-  return { p, pl, ev };
+  // rapport placé estimé SI le cheval est placé : moyenne (= EV / chance d'être placé) et fourchette 10 % – 90 % selon les deux autres placés possibles
+  const qt = (a, f) => { const t = a.reduce((x, y) => x + y[1], 0) * f; let c = 0; for (const [d, w] of a) { c += w; if (c >= t) return d; } return a.length ? a[a.length - 1][0] : null; };
+  const rap = dv.map((a, x) => { a.sort((u, v) => u[0] - v[0]); return { moy: pl[x] > 0 ? ev[x] / pl[x] : null, lo: qt(a, 0.1), hi: qt(a, 0.9) }; });
+  return { p, pl, ev, rap };
 }
 function _drzMises(nums, cotes, M) {
   // le PMU ne publie que les 12 chevaux les plus joués de chaque masse : le reste de la masse est réparti selon la cote (gagnant) puis selon la mise gagnant (placé)
@@ -4475,15 +4478,16 @@ function _drzRendu(kFocus) {
     const rk = cs.slice().sort((a, b) => brut ? b.score_brut - a.score_brut : ((b.note_pmu - a.note_pmu) || ((b.proba_pmu || 0) - (a.proba_pmu || 0))));
     const nums = cs.map(h => Number(h.numero)), ch = n => data.chevaux.find(x => Number(x.numero) === n) || {};
     const { sg, sp, nConnu } = _drzMises(nums, nums.map(n => Number(ch(n).cote) || 0), M);
-    const { pl, ev } = _drzCalc(sg, sp, Number(M.tot_p), P.trj, P.a);
+    const { pl, ev, rap } = _drzCalc(sg, sp, Number(M.tot_p), P.trj, P.a);
     const lignes = [], ok = [];
     rk.slice(0, 3).forEach((x, i) => {
       const n = Number(x.numero), j = nums.indexOf(n), h = ch(n), seuil = i === 0 ? 1.00 : 1.05;
       const nHist = (h.perfs || []).filter(p => p.date && p.date < E.dateIso).length, e = ev[j];
       const bon = e >= seuil && nHist >= 3;
       const why = nHist < 3 ? `seulement ${nHist} course${nHist > 1 ? 's' : ''} connue${nHist > 1 ? 's' : ''} (Conseil peu fiable)` : e >= seuil ? 'EV suffisante' : `EV < ${fmt2(seuil)}`;
-      if (bon) { ok.push(n); jouer.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: `#${n} ${h.nom || x.nom || ''}`, rg: i + 1, ev: e, cote: Number(h.cote) > 0 ? fmt(h.cote) : '–' }); }
-      lignes.push(`<div style="display:flex;gap:8px;padding:3px 10px;font-size:11px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="width:24px" class="pp-q">${i + 1}${i ? 'e' : 'er'}</span><span style="flex:1"><b>#${n}</b> ${h.nom || x.nom || ''} <span class="pp-q" style="font-size:10px">· cote ${Number(h.cote) > 0 ? fmt(h.cote) : '–'} · placé ≈ ${Math.round(pl[j] * 100)} %</span></span><span style="font-family:'Space Mono',monospace;font-size:11px;color:${e >= seuil ? 'var(--green)' : 'var(--text-mid)'}">EV ${fmt2(e)}</span><span class="pp-q" style="font-size:9px;width:118px;text-align:right">seuil ${fmt2(seuil)} · ${why}</span></div>`);
+      const rp = rap[j], rTxt = rp.moy != null ? `rapport placé ≈ ${fmt2(rp.moy)}${rp.lo != null && rp.hi > rp.lo ? ` (${fmt(rp.lo)} à ${fmt(rp.hi)})` : ''}` : '';
+      if (bon) { ok.push(n); jouer.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: `#${n} ${h.nom || x.nom || ''}`, rg: i + 1, ev: e, rTxt, cote: Number(h.cote) > 0 ? fmt(h.cote) : '–' }); }
+      lignes.push(`<div style="display:flex;gap:8px;padding:3px 10px;font-size:11px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="width:24px" class="pp-q">${i + 1}${i ? 'e' : 'er'}</span><span style="flex:1"><b>#${n}</b> ${h.nom || x.nom || ''} <span class="pp-q" style="font-size:10px">· cote gagnant ${Number(h.cote) > 0 ? fmt(h.cote) : '–'} · placé ≈ ${Math.round(pl[j] * 100)} %${rTxt ? ' · ' + rTxt : ''}</span></span><span style="font-family:'Space Mono',monospace;font-size:11px;color:${e >= seuil ? 'var(--green)' : 'var(--text-mid)'}">EV ${fmt2(e)}</span><span class="pp-q" style="font-size:9px;width:118px;text-align:right">seuil ${fmt2(seuil)} · ${why}</span></div>`);
     });
     const jo = ok.length > 0, col = jo ? 'var(--green)' : 'var(--text-dim)';
     const maj = M.maj ? hhmm(M.maj) : (E.tmas[k] ? hhmm(E.tmas[k]) : '–');
@@ -4499,11 +4503,11 @@ function _drzRendu(kFocus) {
   }
   const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises, pas un système gagnant.</b> Backtest sur les mises <b>finales</b> (Conseil rejoué, test sur une période jamais vue) : n°1 du Conseil avec EV ≥ 1 → attelé ROI ≈ +3,5 % (873 paris, marge −2 % à +9 %), plat ≈ +12 % (217 paris, marge −2 % à +28 %). <b>Non démontré.</b> L'EV change avec l'argent joué à la dernière minute : <b>regarde 1 à 3 min avant le départ</b> et appuie sur ↺ mises.</div>`;
   const resume = jouer.length
-    ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--green-dim)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green);margin-bottom:4px">À JOUER EN PLACÉ SIMPLE (${jouer.length}) · avec les mises du dernier relevé</div>${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · ${f.txt} <span class="pp-q">· ${f.rg}${f.rg > 1 ? 'e' : 'er'} Conseil · EV ${fmt2(f.ev)} · cote ${f.cote}</span></div>`).join('')}</div>`
+    ? `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--green-dim)"><div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green);margin-bottom:4px">À JOUER EN PLACÉ SIMPLE (${jouer.length}) · avec les mises du dernier relevé</div>${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · ${f.txt} <span class="pp-q">· ${f.rg}${f.rg > 1 ? 'e' : 'er'} Conseil · EV ${fmt2(f.ev)} · ${f.rTxt} · cote gagnant ${f.cote}</span></div>`).join('')}</div>`
     : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucun cheval ne passe la règle avec les mises actuelles : <b>on ne joue pas</b> (à revoir juste avant chaque départ).</div>`;
   const toutes = `<div style="padding:6px 14px;border-bottom:1px solid var(--border);text-align:right"><button onclick="_drzMajToutes(this)" style="${btn}">↺ Actualiser les mises de toutes les courses</button></div>`;
   const info = `<b>Idée (méthode Ziemba, « Dr Z »)</b> : la masse du simple <b>gagnant</b> dit la chance de chaque cheval ; la masse du simple <b>placé</b> fixe son rapport placé. Quand un cheval est peu joué en placé par rapport à sa chance, son espérance de gain en placé (EV) peut dépasser 1. <b>EV 1,05</b> = 1,05 € rendu en moyenne pour 1 € misé.<br><br>`
-    + `<b>Calcul</b> : chance de gagner = part de la masse internet du simple gagnant (corrigée : α ${fmt2(DRZ_P.attele.a)} attelé, ${fmt2(DRZ_P.galop.a)} plat) ; chance d'être placé = méthode de Harville « escomptée » ; EV = moyenne, sur toutes les arrivées possibles, du rapport placé que donnerait la formule du PMU avec les mises du moment, ta mise de ${DRZ_MISE} € comprise (part redistribuée ≈ 0,90 ; rapport minimum ${fmt2(DRZ_MINI)}). Le PMU ne publie que les 12 chevaux les plus joués de chaque masse : pour les autres, la mise est estimée.<br><br>`
+    + `<b>Calcul</b> : chance de gagner = part de la masse internet du simple gagnant (corrigée : α ${fmt2(DRZ_P.attele.a)} attelé, ${fmt2(DRZ_P.galop.a)} plat) ; chance d'être placé = méthode de Harville « escomptée » ; EV = moyenne, sur toutes les arrivées possibles, du rapport placé que donnerait la formule du PMU avec les mises du moment, ta mise de ${DRZ_MISE} € comprise (part redistribuée ≈ 0,90 ; rapport minimum ${fmt2(DRZ_MINI)}). Le PMU ne publie que les 12 chevaux les plus joués de chaque masse : pour les autres, la mise est estimée.<br><br><b>Rapport placé ≈</b> : ce que le cheval paierait pour 1 € <b>s'il est placé</b>, avec les mises du moment (il dépend des deux autres chevaux placés : entre parenthèses, la fourchette qui couvre 80 % des cas). <b>Cote gagnant</b> : cote du simple gagnant au chargement de l'onglet (non mise à jour par ↺ mises).<br><br>`
     + `<b>Règle</b> (courses françaises, attelé et plat, ≥ 8 partants) : on regarde le <b>top 3 du Conseil</b> (score brut du modèle, sans la cote). Le <b>n°1</b> est joué si son EV ≥ 1,00 ; le <b>n°2 ou n°3</b> si son EV ≥ 1,05. Le cheval doit avoir <b>au moins 3 courses connues</b> (sinon le score du Conseil n'est pas fiable).${E.nEtr ? ` ${E.nEtr} course${E.nEtr > 1 ? 's' : ''} étrangère${E.nEtr > 1 ? 's' : ''} ignorée${E.nEtr > 1 ? 's' : ''}.` : ''}<br><br>`
     + `<b>Backtest</b> (backtest_drz.py, mises finales, 2e moitié jamais vue) : Dr Z seul ≈ 0 % ; n°1 du Conseil seul −6 % (attelé) et −8 % (plat) ; n°1 du Conseil + EV ≥ 1 : +3,5 % (attelé) et +12 % (plat) ; top 3 du Conseil + EV ≥ 1,05 : +5 % (attelé) et +3 % (plat). Le filtre améliore le Conseil sur les deux moitiés, mais les marges d'erreur touchent encore 0. <b>Limite majeure</b> : au moment où tu paries, une partie de l'argent n'est pas encore jouée ; l'EV affichée peut bouger jusqu'au départ.`;
   el.innerHTML = hdr + bandeau + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + toutes + `<div class="pp-nav">${nav}</div>` + (body || '<div class="empty"><div class="empty-icon">🎲</div>Aucune course d\'attelé ou de plat française ce jour-là</div>');

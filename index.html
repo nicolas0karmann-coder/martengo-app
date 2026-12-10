@@ -4412,7 +4412,7 @@ async function chargerDrz(force) {
     const prog = await resp.json();
     const tous = (prog.courses || []).map(c => ({ ...c, d: _grilleDiscDepuisProgramme(c.disc) })).filter(c => c.d === 'attele' || c.d === 'galop');
     const courses = tous.filter(c => !_pEtr(c.pays)).map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, disc: c.d }));
-    const E = { dateStr, dateIso, courses, nEtr: tous.length - courses.length, res: {}, nts: {}, mas: {}, tmas: {} };
+    const E = { dateStr, dateIso, courses, nEtr: tous.length - courses.length, res: {}, nts: {}, mas: {}, tmas: {}, tprog: Date.now() };
     let loaded = 0;
     const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement Dr Z… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
     upd();
@@ -4434,17 +4434,29 @@ async function chargerDrz(force) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="drzCharge=false;chargerDrz(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }
 }
+// horaires : le programme est relu à chaque actualisation des mises (au plus une fois toutes les 30 s) pour suivre les départs décalés
+async function _drzMajProgramme() {
+  const E = drzEtat; if (!E || Date.now() - (E.tprog || 0) < 30000) return;
+  try {
+    const r = await fetch(`${API_URL_PRIMARY}/programme?date=${E.dateStr}`, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+    if (!r.ok) return;
+    const H = {}; ((await r.json()).courses || []).forEach(c => { H[`${c.r_num}-${c.c_num}`] = c.heure; });
+    E.courses.forEach(co => { const h = H[`${co.r}-${co.c}`]; if (h && /^\d\d:\d\d$/.test(h) && h !== co.heure) { co.heurePrevue = co.heurePrevue || co.heure; co.heure = h; } });
+    E.tprog = Date.now();
+  } catch (e) {}
+}
 async function _drzMaj(k, btn) {
   const E = drzEtat; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   const [r, c] = k.split('-');
-  const j = await _drzGetMasses(E.dateStr, r, c);
+  const [j] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _drzMajProgramme()]);
   if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); }
   _drzRendu(k);
 }
 async function _drzMajToutes(btn) {
   const E = drzEtat; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Actualisation…'; }
+  await _drzMajProgramme();
   for (let i = 0; i < E.courses.length; i += 4) {
     await Promise.all(E.courses.slice(i, i + 4).map(async co => { const k = `${co.r}-${co.c}`, j = await _drzGetMasses(E.dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }));
   }
@@ -4466,7 +4478,8 @@ function _drzRendu(kFocus) {
     const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
     let dep = '';
     if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number), mn = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm) - now) / 6e4); dep = mn > 0 ? ` · départ dans ${mn} min` : ' · départ passé'; }
-    const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${co.disc === 'attele' ? 'attelé' : 'plat'}${dep}</span>`;
+    const dec = co.heurePrevue && co.heurePrevue !== co.heure ? ` <span style="color:var(--gold-lite)">(décalée, prévue ${co.heurePrevue})</span>` : '';
+    const head = `<span class="pp-card-c">C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${co.disc === 'attele' ? 'attelé' : 'plat'}${dep}${dec}</span>`;
     const recharger = `<a href="#" onclick="event.preventDefault();_drzMaj('${k}',null)" style="color:var(--gold-lite)">recharger</a>`;
     const passer = msg => R.items.push(`<div class="pp-card" id="drz-${k}"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${msg}</div></div>`);
     if (!nt || !nt.chevaux || !data || !data.chevaux) return passer(`données du Conseil indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();drzCharge=false;chargerDrz(true)" style="color:var(--gold-lite)">tout recharger</a>`);

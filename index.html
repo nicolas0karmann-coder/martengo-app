@@ -173,6 +173,10 @@ html,body{background:var(--bg);color:var(--text);font-family:'Syne',sans-serif;f
 .nav-btn.active::after{content:'';position:absolute;bottom:0;left:25%;right:25%;height:2px;background:linear-gradient(90deg,transparent,var(--gold),transparent);border-radius:2px}
 .nav-badge{position:absolute;top:8px;right:calc(25% - 4px);width:7px;height:7px;border-radius:50%;background:var(--gold);border:1.5px solid var(--bg);display:none}
 .nav-badge.show{display:block}
+.nav .nav-extra{display:none}
+.nav.ouvert .nav-extra,.nav .nav-extra.active{display:flex}
+.nav-toggle{grid-column:1/-1;background:var(--bg2);border:none;border-top:1px solid var(--border);color:var(--text-dim);font-family:'Space Mono',monospace;font-size:8px;letter-spacing:.5px;text-transform:uppercase;padding:5px 2px;cursor:pointer}
+.nav-toggle:hover{color:var(--gold-lite)}
 
 .screen{display:none;padding:18px}
 .screen.active{display:block}
@@ -434,41 +438,42 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('selections')" id="tab-selections"><span class="nav-icon">🎯</span>Sélect.</button>
     <button class="nav-btn" onclick="goTo('analyse')" id="tab-analyse"><span class="nav-icon">🔬</span>Analyse</button>
     <button class="nav-btn" onclick="goTo('conseil')" id="tab-conseil"><span class="nav-icon">📝</span>Conseil</button>
-    <button class="nav-btn" onclick="goTo('grille')" id="tab-grille"><span class="nav-icon">🔍</span>Grille</button>
-    <button class="nav-btn" onclick="goTo('grillerecap')" id="tab-grillerecap"><span class="nav-icon">🧾</span>Grille récap</button>
-    <button class="nav-btn" onclick="goTo('top2')" id="tab-top2"><span class="nav-icon">🥈</span>Top 2</button>
-    <button class="nav-btn" onclick="goTo('bestsimple')" id="tab-bestsimple"><span class="nav-icon">⭐</span>Best Simple</button>
-    <button class="nav-btn" onclick="safeCharge=false;goTo('safe')" id="tab-safe"><span class="nav-icon">🛡️</span>Safe</button>
-    <button class="nav-btn" onclick="safePlatCharge=false;goTo('safeplat')" id="tab-safeplat"><span class="nav-icon">🛡️</span>Safe Plat</button>
-    <button class="nav-btn" onclick="safePlusCharge=false;goTo('safeplus')" id="tab-safeplus"><span class="nav-icon">🛡️</span>Safe Plus</button>
-    <button class="nav-btn" onclick="goTo('trio')" id="tab-trio"><span class="nav-icon">🎯</span>Trio</button>
-    <button class="nav-btn" onclick="goTo('trioall')" id="tab-trioall"><span class="nav-icon">🟢</span>Trio All</button>
-    <button class="nav-btn" onclick="goTo('pro')" id="tab-pro"><span class="nav-icon">💎</span>Pro</button>
-    <button class="nav-btn" onclick="goTo('prosa')" id="tab-prosa"><span class="nav-icon">🌎</span>Pro SA</button>
-    <button class="nav-btn" onclick="goTo('couple')" id="tab-couple"><span class="nav-icon">🔗</span>Couplé</button>
-    <button class="nav-btn" onclick="goTo('gagnantplat')" id="tab-gagnantplat"><span class="nav-icon">🥇</span>Gagnant Plat</button>
-    <button class="nav-btn" onclick="goTo('gagnanttrot')" id="tab-gagnanttrot"><span class="nav-icon">🥇</span>Gagnant Trot</button>
-    <button class="nav-btn" onclick="goTo('stats')" id="tab-stats">
-      <span class="nav-icon">📊</span>Stats
-      <span class="nav-badge" id="badge-stats"></span>
-    </button>
-    <button class="nav-btn" onclick="goTo('placetrot')" id="tab-placetrot"><span class="nav-icon">🎗️</span>Placé Trot</button>
-    <button class="nav-btn" onclick="goTo('platconfiance')" id="tab-platconfiance"><span class="nav-icon">🎯</span>Plat Confiance</button>
-    <button class="nav-btn" onclick="goTo('trotconfiance')" id="tab-trotconfiance"><span class="nav-icon">🎯</span>Trot Confiance</button>
-    <button class="nav-btn" onclick="goTo('ajouer')" id="tab-ajouer"><span class="nav-icon">💰</span>À jouer</button>
-    <button class="nav-btn" onclick="goTo('ajouersafe')" id="tab-ajouersafe"><span class="nav-icon">🛡️</span>À jouer Safe</button>
-    <button class="nav-btn" onclick="goTo('platplus')" id="tab-platplus"><span class="nav-icon">🏇</span>Plat+++</button>
     <button class="nav-btn" onclick="goTo('eloplat')" id="tab-eloplat"><span class="nav-icon">📈</span>ELO PLAT</button>
-    <button class="nav-btn" onclick="goTo('dot')" id="tab-dot"><span class="nav-icon">💶</span>Dot</button>
     <button class="nav-btn" onclick="goTo('eloattele')" id="tab-eloattele"><span class="nav-icon">🐎</span>ELO ATTELÉ</button>
     <button class="nav-btn" onclick="goTo('elomonte')" id="tab-elomonte"><span class="nav-icon">🏇</span>ELO MONTÉ</button>
-    <button class="nav-btn" onclick="goTo('place')" id="tab-place"><span class="nav-icon">🎗️</span>Placé :)</button>
+    <button class="nav-btn" onclick="goTo('dot')" id="tab-dot"><span class="nav-icon">💶</span>Dot</button>
     <button class="nav-btn" onclick="goTo('marche')" id="tab-marche"><span class="nav-icon">📈</span>Marché cotes</button>
     <button class="nav-btn" onclick="goTo('euros')" id="tab-euros"><span class="nav-icon">💶</span>€€€</button>
     <button class="nav-btn" onclick="goTo('eurosplat')" id="tab-eurosplat"><span class="nav-icon">💶</span>€€€ Plat</button>
     <button class="nav-btn" onclick="goTo('drz')" id="tab-drz"><span class="nav-icon">🎲</span>Dr Z</button>
     <button class="nav-btn" onclick="goTo('drzcp')" id="tab-drzcp"><span class="nav-icon">🎯</span>Dr Z CP</button>
     <button class="nav-btn" onclick="goTo('drzcg')" id="tab-drzcg"><span class="nav-icon">🥇</span>Dr Z CG</button>
+    <button class="nav-toggle" id="nav-toggle" onclick="_navBascule()">▾ Autres onglets (22)</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('grille')" id="tab-grille"><span class="nav-icon">🔍</span>Grille</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('grillerecap')" id="tab-grillerecap"><span class="nav-icon">🧾</span>Grille récap</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('top2')" id="tab-top2"><span class="nav-icon">🥈</span>Top 2</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('bestsimple')" id="tab-bestsimple"><span class="nav-icon">⭐</span>Best Simple</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();safeCharge=false;goTo('safe')" id="tab-safe"><span class="nav-icon">🛡️</span>Safe</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();safePlatCharge=false;goTo('safeplat')" id="tab-safeplat"><span class="nav-icon">🛡️</span>Safe Plat</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();safePlusCharge=false;goTo('safeplus')" id="tab-safeplus"><span class="nav-icon">🛡️</span>Safe Plus</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('trio')" id="tab-trio"><span class="nav-icon">🎯</span>Trio</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('trioall')" id="tab-trioall"><span class="nav-icon">🟢</span>Trio All</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('pro')" id="tab-pro"><span class="nav-icon">💎</span>Pro</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('prosa')" id="tab-prosa"><span class="nav-icon">🌎</span>Pro SA</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('couple')" id="tab-couple"><span class="nav-icon">🔗</span>Couplé</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('gagnantplat')" id="tab-gagnantplat"><span class="nav-icon">🥇</span>Gagnant Plat</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('gagnanttrot')" id="tab-gagnanttrot"><span class="nav-icon">🥇</span>Gagnant Trot</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('stats')" id="tab-stats">
+      <span class="nav-icon">📊</span>Stats
+      <span class="nav-badge" id="badge-stats"></span>
+    </button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('placetrot')" id="tab-placetrot"><span class="nav-icon">🎗️</span>Placé Trot</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('platconfiance')" id="tab-platconfiance"><span class="nav-icon">🎯</span>Plat Confiance</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('trotconfiance')" id="tab-trotconfiance"><span class="nav-icon">🎯</span>Trot Confiance</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('ajouer')" id="tab-ajouer"><span class="nav-icon">💰</span>À jouer</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('ajouersafe')" id="tab-ajouersafe"><span class="nav-icon">🛡️</span>À jouer Safe</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('platplus')" id="tab-platplus"><span class="nav-icon">🏇</span>Plat+++</button>
+    <button class="nav-btn nav-extra" onclick="_navReplier();goTo('place')" id="tab-place"><span class="nav-icon">🎗️</span>Placé :)</button>
   </nav>
 
   <div id="screens-wrapper">
@@ -4359,6 +4364,10 @@ async function chargerEuros(force) {
   }
 }
 
+// ── barre d'onglets : 2 lignes toujours visibles, les autres onglets repliés derrière « Autres onglets »
+function _navTexte() { const n = document.querySelector('nav.nav'), t = document.getElementById('nav-toggle'); if (n && t) t.textContent = n.classList.contains('ouvert') ? '▴ Masquer les autres onglets' : `▾ Autres onglets (${n.querySelectorAll('.nav-extra').length})`; }
+function _navBascule() { const n = document.querySelector('nav.nav'); if (n) n.classList.toggle('ouvert'); _navTexte(); }
+function _navReplier() { const n = document.querySelector('nav.nav'); if (n) n.classList.remove('ouvert'); _navTexte(); }
 // ── DR Z : méthode Ziemba sur le placé simple, croisée avec le Conseil (backtest_drz.py) ──
 // Chance de gagner = part de la masse internet du simple gagnant (puissance α) · chance d'être placé = Harville « escompté » (0,76 / 0,62)
 // EV placé = moyenne, sur toutes les arrivées possibles, du rapport que donnerait la formule du PMU avec les mises DU MOMENT (+ ta mise de 2 €).

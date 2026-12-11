@@ -4514,6 +4514,8 @@ async function _drzMajToutes(btn) {
 }
 function _drzRendu(kFocus) {
   const E = drzEtat, el = document.getElementById('drz-content'); if (!E) return;
+  // position à l'écran : la course mise à jour reste exactement où elle était (sinon on garde le défilement de la page)
+  const c0 = kFocus && document.getElementById('drz-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
   const ouverts = new Set([...el.querySelectorAll('details.pp-reu[open]')].map(d => d.id));
   const ajOuvert = !!(el.querySelector('#drz-ajouer') || {}).open;
   const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
@@ -4582,7 +4584,9 @@ function _drzRendu(kFocus) {
     + `<b>Règle</b> (attelé en France et à l'étranger, plat en France seulement, ≥ 8 partants) : on regarde le <b>top 3 du Conseil</b> (score brut du modèle, sans la cote). Le <b>n°1</b> est joué si son EV ≥ 1,00 ; le <b>n°2 ou n°3</b> si son EV ≥ 1,05. Le cheval doit avoir <b>au moins 3 courses connues</b> (sinon le score du Conseil n'est pas fiable).${E.nEtr ? ` ${E.nEtr} course${E.nEtr > 1 ? 's' : ''} de plat à l'étranger ignorée${E.nEtr > 1 ? 's' : ''} (négatif au backtest).` : ''}<br><br>`
     + `<b>Backtest</b> (backtest_drz.py, mises finales, 2e moitié jamais vue) : n°1 du Conseil seul −6 % (attelé France), −3 % (attelé étranger), −8 % (plat) ; n°1 du Conseil + EV ≥ 1 : +3 % (attelé France), +8 % (attelé étranger), +12 % (plat) ; top 3 du Conseil + EV ≥ 1,05 : +6 % (attelé France), +4 % (attelé étranger), +3 % (plat). Dr Z seul ≈ 0 % en France, positif sur l'attelé étranger. Plat étranger : négatif partout, exclu. Toutes les règles sont positives sur les deux moitiés, mais les marges d'erreur touchent encore 0. À l'étranger, les masses sont deux fois plus petites : l'EV y bouge davantage jusqu'au départ. <b>Limite majeure</b> : au moment où tu paries, une partie de l'argent n'est pas encore jouée ; l'EV affichée peut bouger jusqu'au départ.`;
   el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary>` + bandeau + `<div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + toutes + (nav ? `<div class="pp-nav">${nav}</div>` : '') + (body || '<div class="empty"><div class="empty-icon">🎲</div>Aucune course d\'attelé ou de plat française ce jour-là</div>');
-  if (kFocus) { const c = document.getElementById('drz-' + kFocus); if (c) { const d = c.closest('details'); if (d) d.open = true; if (c.scrollIntoView) c.scrollIntoView({ block: 'center' }); } }
+  const c = kFocus && document.getElementById('drz-' + kFocus);
+  if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); else if (c.scrollIntoView) c.scrollIntoView({ block: 'center' }); }
+  else window.scrollTo(0, y0);
 }
 
 // ── DR Z PLACÉ : méthode Ziemba sur le COUPLÉ PLACÉ, attelé seulement (backtest_couple_place.py) ──
@@ -4703,6 +4707,8 @@ async function _drzcpMajToutes(btn) {
 }
 function _drzcpRendu(kFocus) {
   const E = drzcpEtat, el = document.getElementById('drzcp-content'); if (!E) return;
+  // position à l'écran : la course mise à jour reste exactement où elle était (sinon on garde le défilement de la page)
+  const c0 = kFocus && document.getElementById('drzcp-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
   const ouverts = new Set([...el.querySelectorAll('details.pp-reu[open]')].map(d => d.id));
   const ajOuvert = !!(el.querySelector('#drzcp-ajouer') || {}).open;
   const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
@@ -4784,7 +4790,9 @@ function _drzcpRendu(kFocus) {
     + `<b>Règle</b> (attelé, France et étranger, ≥ 8 partants) : on joue une paire publiée si son <b>EV ≥ seuil</b> (choisi ci-dessus, 1,30 par défaut), ou si c'est une <b>★ paire du top 3 du Conseil</b> (les deux chevaux dans le top 3, au moins 3 courses connues chacun) avec EV ≥ ${fmt2(DRZCP_ETOILE)}. Sont affichées les paires qui passent, puis les 2 meilleures qui ne passent pas, pour information.<br><br>`
     + `<b>Backtest</b> (backtest_couple_place.py, mises finales, 2e moitié jamais vue) : attelé France EV ≥ 1,10 / 1,20 / 1,30 → +17 % / +18 % / +22 % (positif aussi sur la 1re moitié : +9 % / +11 % / +16 %) ; ★ top 3 Conseil + EV ≥ 1,10 → +38 % (1re moitié +26 %). Attelé étranger : +10 % / +21 % / +17 %. Toutes les paires publiées jouées sans filtre : −18 %. Monté et plat : négatifs → exclus. Un autre projet indépendant trouve aussi +10 à +15 % sur le couplé placé. <b>Limite majeure</b> : au moment où tu paries, une partie de l'argent n'est pas encore jouée ; l'EV affichée peut bouger jusqu'au départ.`;
   el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary>` + bandeau + `<div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + toutes + (nav ? `<div class="pp-nav">${nav}</div>` : '') + (body || '<div class="empty"><div class="empty-icon">🎯</div>Aucune course d\'attelé ce jour-là</div>');
-  if (kFocus) { const c = document.getElementById('drzcp-' + kFocus); if (c) { const d = c.closest('details'); if (d) d.open = true; if (c.scrollIntoView) c.scrollIntoView({ block: 'center' }); } }
+  const c = kFocus && document.getElementById('drzcp-' + kFocus);
+  if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); else if (c.scrollIntoView) c.scrollIntoView({ block: 'center' }); }
+  else window.scrollTo(0, y0);
 }
 
 // ── DR Z CG : couplé GAGNANT, règle ★ seulement — attelé FRANCE (backtest_couple_gagnant.py) ──
@@ -4863,6 +4871,8 @@ async function _drzcgMajToutes(btn) {
 }
 function _drzcgRendu(kFocus) {
   const E = drzcgEtat, el = document.getElementById('drzcg-content'); if (!E) return;
+  // position à l'écran : la course mise à jour reste exactement où elle était (sinon on garde le défilement de la page)
+  const c0 = kFocus && document.getElementById('drzcg-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
   const ouverts = new Set([...el.querySelectorAll('details.pp-reu[open]')].map(d => d.id));
   const ajOuvert = !!(el.querySelector('#drzcg-ajouer') || {}).open;
   const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
@@ -4937,7 +4947,9 @@ function _drzcgRendu(kFocus) {
     + `<b>Conditions</b> : attelé en France, ≥ 8 partants, les deux chevaux avec au moins 3 courses connues, paire parmi les 12 plus jouées (sinon sa mise n'est pas publiée et l'EV est inconnue).${E.nEtr ? ` ${E.nEtr} course${E.nEtr > 1 ? 's' : ''} d'attelé à l'étranger ignorée${E.nEtr > 1 ? 's' : ''} (négatif au backtest).` : ''}<br><br>`
     + `<b>Backtest</b> (backtest_couple_gagnant.py, mises finales) : paire du top 3 Conseil + EV ≥ 1,10 → +21 % puis +42 % ; même règle au couplé placé (onglet Dr Z CP) → +26 % puis +38 %. Dr Z seul en couplé gagnant (sans le Conseil) : +3 % puis +18 %, 1re moitié trop faible → non retenu. <b>Limite majeure</b> : au moment où tu paries, une partie de l'argent n'est pas encore jouée ; l'EV affichée peut bouger jusqu'au départ.`;
   el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary>` + bandeau + `<div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + toutes + (nav ? `<div class="pp-nav">${nav}</div>` : '') + (body || '<div class="empty"><div class="empty-icon">🥇</div>Aucune course d\'attelé en France ce jour-là</div>');
-  if (kFocus) { const c = document.getElementById('drzcg-' + kFocus); if (c) { const d = c.closest('details'); if (d) d.open = true; if (c.scrollIntoView) c.scrollIntoView({ block: 'center' }); } }
+  const c = kFocus && document.getElementById('drzcg-' + kFocus);
+  if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); else if (c.scrollIntoView) c.scrollIntoView({ block: 'center' }); }
+  else window.scrollTo(0, y0);
 }
 
 // ── PLACÉ : pour chaque course de trot, choix 1 / 2 / 3 (modèle seul, sans cote), piège, niveau de risque ──

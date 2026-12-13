@@ -4459,25 +4459,70 @@ setInterval(() => {
   if (!_ECRANS_HAUT.includes(currentScreen)) return;
   document.querySelectorAll('.drz-dep').forEach(e => { const t = Number(e.dataset.t); e.textContent = _drzDepTxt(t); e.style.cssText = _drzDepCouleur(t); });
 }, 1000);
+// RELEVÉS DU SERVEUR (enregistreur d'api.py : mises toutes les 30 s pendant les 10 dernières minutes de chaque course)
+// → la tendance de l'EV et « stable ✓ » s'appuient sur eux quand ils existent (sinon sur tes propres « ↺ mises »).
+const _drzSrv = {};      // `${dateStr}|${k}` → { t: heure de récupération, snaps: [{ t (s), M (masses au format de /masses) }] }
+function _drzSrvM(s) {
+  const sep = d => { const o = {}; let t = null; Object.entries(d || {}).forEach(([k, v]) => { if (k === '*') t = v; else o[k] = v; }); return [t, o]; };
+  const [tg, mg] = sep(s.G), [tp, mp] = sep(s.P), [tcp, mcp] = sep(s.CP), [tcg, mcg] = sep(s.CG);
+  return { tot_g: tg, tot_p: tp, mises_g: mg, mises_p: mp, cp_total: tcp, cp_mises: s.CP ? mcp : null, cg_total: tcg, cg_mises: s.CG ? mcg : null };
+}
+function _drzSrvSnaps(dateStr, k) { const c = _drzSrv[dateStr + '|' + k]; return c ? c.snaps : null; }
+async function _drzSrvMaj(dateStr, k, force) {
+  const key = dateStr + '|' + k, c = _drzSrv[key];
+  if (!force && c && Date.now() - c.t < 15000) return;
+  const [r, cc] = k.split('-');
+  try {
+    const x = await fetch(`${API_URL_PRIMARY}/releves/course?date=${dateStr}&reunion=${r}&course=${cc}`, { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+    if (x.ok) { const j = await x.json(); _drzSrv[key] = { t: Date.now(), snaps: (j.releves || []).map(v => ({ t: Number(v.t), M: _drzSrvM(v) })).sort((a, b) => a.t - b.t) }; }
+  } catch (e) {}
+}
+async function _drzSrvFenetre(E) {      // courses du jour qui partent dans les 12 min (ou parties depuis moins de 3 min)
+  const now = new Date(), auj = `${String(now.getDate()).padStart(2, '0')}${String(now.getMonth() + 1).padStart(2, '0')}${now.getFullYear()}`;
+  if (!E || E.dateStr !== auj) return;
+  const ks = E.courses.filter(co => { if (!/^\d\d:\d\d$/.test(co.heure || '')) return false; const [hh, mm] = co.heure.split(':').map(Number), d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm) - now; return d > -180000 && d < 720000; })
+    .map(co => `${co.r}-${co.c}`);
+  await Promise.all(ks.map(k => _drzSrvMaj(E.dateStr, k)));
+}
 // TENDANCE DE L'EV d'un relevé des mises à l'autre (onglets Dr Z, Dr Z CP, Dr Z CG) : chaque relevé (horodaté) est mémorisé par course.
 // ↗ / ↘ = EV il y a au moins 30 s (dernier relevé d'au moins 30 s plus ancien ; à défaut le plus ancien disponible) ; « stable ✓ » = déjà JOUER au relevé précédent ET à un relevé d'au moins 30 s plus ancien ; « nouveau » = vient de passer JOUER.
-function _drzTrace(E, k) {
+function _drzTrace(E, k, evalM) {
   const t = E.tmas[k] || 0; E.hist = E.hist || {}; const H = (E.hist[k] = E.hist[k] || []);
   let cur = H.length && H[H.length - 1].t === t ? H[H.length - 1] : null;
   if (!cur) { cur = { t, ev: {}, bon: {} }; H.push(cur); if (H.length > 10) H.shift(); }
   const prev = H.length > 1 ? H[H.length - 2] : null, old = H.slice(0, -1).reverse().find(h => h.t <= t - 30000) || null;
   const f2 = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const ago = x => { const s = Math.round((t - x.t) / 1000); return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
+  // relevés du serveur : référence ≈ 1 min avant le relevé affiché ; fenêtre = relevés de la dernière minute
+  let srv = null; const S = evalM ? _drzSrvSnaps(E.dateStr, k) : null;
+  if (S && S.length) {
+    const tc = (t || Date.now()) / 1000, memo = new Map(), evS = x => { if (!memo.has(x)) memo.set(x, evalM(x.M) || {}); return memo.get(x); };
+    srv = { tc, ref: S.filter(x => x.t <= tc - 50).pop() || null, fen: S.filter(x => x.t >= tc - 70 && x.t <= tc + 5), evS };
+  }
+  const agoS = x => { const s = Math.round(srv.tc - x.t); return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
   return {
     note(key, ev, bon) { cur.ev[key] = ev; cur.bon[key] = !!bon; },
-    fleche(key, ev) {      // « ↘ 1,45 (il y a 40 s) » : EV au dernier relevé d'au moins 30 s plus ancien (sinon au plus ancien disponible)
+    fleche(key, ev) {      // « ↘ 1,45 (il y a 1 min) » : serveur ≈ 1 min avant ; sinon tes relevés (dernier d'au moins 30 s plus ancien, à défaut le plus ancien)
+      if (srv && srv.ref && ev != null) {
+        const r = srv.evS(srv.ref)[key];
+        if (r && r[0] != null) {
+          const d = ev - r[0], a = Math.abs(d) < 0.02 ? '→' : d > 0 ? '↗' : '↘', c = a === '↗' ? 'var(--green)' : a === '↘' ? '#d46a6a' : 'var(--text-dim)';
+          return ` <span title="EV d'après le relevé du serveur" style="font-size:9px;color:${c};white-space:nowrap">${a} ${f2(r[0])} <span style="color:var(--text-dim)">(il y a ${agoS(srv.ref)})</span></span>`;
+        }
+      }
       const ref = old || (H.length > 1 ? H[0] : null);
       if (!ref || ev == null || ref.ev[key] == null) return '';
       const d = ev - ref.ev[key], a = Math.abs(d) < 0.02 ? '→' : d > 0 ? '↗' : '↘', c = a === '↗' ? 'var(--green)' : a === '↘' ? '#d46a6a' : 'var(--text-dim)';
       return ` <span style="font-size:9px;color:${c};white-space:nowrap">${a} ${f2(ref.ev[key])} <span style="color:var(--text-dim)">(il y a ${ago(ref)})</span></span>`;
     },
     etat(key, bon) {       // « stable ✓ » / « nouveau » pour un pari JOUER
-      if (!bon || !prev) return '';
+      if (!bon) return '';
+      if (srv && srv.fen.length >= 2 && srv.tc - srv.fen[0].t >= 30) {      // serveur : JOUER à tous les relevés de la dernière minute
+        if (srv.fen.every(x => (srv.evS(x)[key] || [])[1])) return ' <span title="JOUER à tous les relevés du serveur de la dernière minute" style="font-size:9px;color:var(--green);white-space:nowrap">stable ✓</span>';
+        if (srv.ref && !(srv.evS(srv.ref)[key] || [])[1]) return ' <span title="ne passait pas la règle il y a environ 1 min : prudence" style="font-size:9px;color:var(--gold-lite);white-space:nowrap">nouveau</span>';
+        return ' <span title="a oscillé pendant la dernière minute" style="font-size:9px;color:var(--gold-lite);white-space:nowrap">instable</span>';
+      }
+      if (!prev) return '';
       if (old && old.bon[key] && prev.bon[key]) return ' <span title="déjà JOUER au relevé précédent et il y a ' + ago(old) + '" style="font-size:9px;color:var(--green);white-space:nowrap">stable ✓</span>';
       if (prev.bon[key] === false || prev.ev[key] == null) return ' <span title="ne passait pas la règle au relevé précédent : prudence" style="font-size:9px;color:var(--gold-lite);white-space:nowrap">nouveau</span>';
       return '';
@@ -4543,6 +4588,7 @@ async function chargerDrz(force) {
     }
     const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return !E.nts[k] || !E.res[k]; });
     for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
+    await _drzSrvFenetre(E);
     drzEtat = E; drzCharge = true;
     _drzRendu();
   } catch (e) {
@@ -4564,7 +4610,7 @@ async function _drzMaj(k, btn) {
   const E = drzEtat; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   const [r, c] = k.split('-');
-  const [j, , nt] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _drzMajProgramme(), _drzGetNotes(E.dateStr, r, c)]);
+  const [j, , nt] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _drzMajProgramme(), _drzGetNotes(E.dateStr, r, c), _drzSrvMaj(E.dateStr, k, true)]);
   if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); }
   if (nt) { E.nts[k] = nt; (E.tnts = E.tnts || {})[k] = Date.now(); }
   _drzRendu(k);
@@ -4576,6 +4622,7 @@ async function _drzMajToutes(btn) {
   for (let i = 0; i < E.courses.length; i += 4) {
     await Promise.all(E.courses.slice(i, i + 4).map(async co => { const k = `${co.r}-${co.c}`, j = await _drzGetMasses(E.dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }));
   }
+  await _drzSrvFenetre(E);
   _drzRendu();
 }
 function _drzRendu(kFocus) {
@@ -4612,8 +4659,14 @@ function _drzRendu(kFocus) {
     const nums = cs.map(h => Number(h.numero)), ch = n => data.chevaux.find(x => Number(x.numero) === n) || {};
     const { sg, sp, nConnu } = _drzMises(nums, nums.map(n => Number(ch(n).cote) || 0), M);
     const { pl, ev, rap } = _drzCalc(sg, sp, Number(M.tot_p), P.trj, P.a);
-    const lignes = [], ok = [], tr = _drzTrace(E, k);
     const sansPerfs = data.chevaux.every(c => !(c.perfs || []).length);      // le PMU ne donne parfois aucune performance (courses étrangères) → on compte la musique du Conseil
+    const t3 = rk.slice(0, 3).map((x, i) => { const n = Number(x.numero); return { n, j: nums.indexOf(n), seuil: i === 0 ? 1.00 : 1.05, nH: sansPerfs ? Number(x.nb_courses_base || 0) : (ch(n).perfs || []).filter(p => p.date && p.date < E.dateIso).length }; });
+    const evalM = Mx => {      // même règle, avec les masses d'un relevé du serveur
+      if (!(Number(Mx.tot_g) > 0 && Number(Mx.tot_p) > 0)) return {};
+      const m = _drzMises(nums, nums.map(n => Number(ch(n).cote) || 0), Mx), r = _drzCalc(m.sg, m.sp, Number(Mx.tot_p), P.trj, P.a), o = {};
+      t3.forEach(x => { const e = r.ev[x.j]; o['#' + x.n] = [e, e >= x.seuil && x.nH >= 3]; }); return o;
+    };
+    const lignes = [], ok = [], tr = _drzTrace(E, k, evalM);
     rk.slice(0, 3).forEach((x, i) => {
       const n = Number(x.numero), j = nums.indexOf(n), h = ch(n), seuil = i === 0 ? 1.00 : 1.05;
       const nHist = sansPerfs ? Number(x.nb_courses_base || 0) : (h.perfs || []).filter(p => p.date && p.date < E.dateIso).length, e = ev[j];
@@ -4640,7 +4693,7 @@ function _drzRendu(kFocus) {
     nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();const e=document.getElementById('${id}');e.open=true;e.scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.items.length} c.${nJ ? ' · ' + nJ + '✓' : ''}</span></a>`;
     body += `<details id="${id}" class="pp-reu"${nJ || ouverts.has(id) ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu || ''}</span><span class="pp-reu-c">${rd.items.length} course${rd.items.length > 1 ? 's' : ''}${nJ ? ' · ' + nJ + ' à jouer' : ''}</span><span style="margin-left:auto;font-size:12px;color:var(--gold-lite)">▾</span></summary>${rd.items.join('')}</details>`;
   }
-  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises, pas un système gagnant.</b> Backtest sur les mises <b>finales</b> (Conseil rejoué, test sur une période jamais vue) : n°1 du Conseil avec EV ≥ 1 → attelé France ROI ≈ +3 % (687 paris, marge −4 % à +10 %), attelé étranger ≈ +8 % (195 paris, marge −2 % à +20 %), plat France ≈ +12 % (217 paris, marge −3 % à +27 %). <b>Plat Amérique du Sud</b> (ajouté le 13/12, <b>à tester, toutes petites mises</b>), même règle : +6 % sur 2023-2025 jamais vu (496 paris, marge −6 % à +19 %), +23 % puis +6 % sur la période récente → +9 % au total (836 paris, marge 0 % à +20 %). <b>Non démontré.</b> L'EV change avec l'argent joué à la dernière minute : <b>regarde 1 à 3 min avant le départ</b> et appuie sur ↺ mises (il relit aussi les partants : un non-partant de dernière minute disparaît). <b>↗ / ↘ 1,45 (il y a 40 s)</b> = EV au dernier relevé d'au moins 30 s plus ancien (à défaut, le plus ancien de la course) ; <b>stable ✓</b> = déjà JOUER au relevé précédent et à un relevé d'au moins 30 s plus ancien ; <b>nouveau</b> = vient de passer JOUER (prudence, l'EV peut encore retomber).</div>`;
+  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises, pas un système gagnant.</b> Backtest sur les mises <b>finales</b> (Conseil rejoué, test sur une période jamais vue) : n°1 du Conseil avec EV ≥ 1 → attelé France ROI ≈ +3 % (687 paris, marge −4 % à +10 %), attelé étranger ≈ +8 % (195 paris, marge −2 % à +20 %), plat France ≈ +12 % (217 paris, marge −3 % à +27 %). <b>Plat Amérique du Sud</b> (ajouté le 13/12, <b>à tester, toutes petites mises</b>), même règle : +6 % sur 2023-2025 jamais vu (496 paris, marge −6 % à +19 %), +23 % puis +6 % sur la période récente → +9 % au total (836 paris, marge 0 % à +20 %). <b>Non démontré.</b> L'EV change avec l'argent joué à la dernière minute : <b>regarde 1 à 3 min avant le départ</b> et appuie sur ↺ mises (il relit aussi les partants : un non-partant de dernière minute disparaît). <b>↗ / ↘ 1,45 (il y a 1 min)</b> = EV il y a environ 1 min, d'après les relevés que le serveur fait toutes les 30 s dans les 10 dernières minutes de chaque course (à défaut, d'après tes propres « ↺ mises ») ; <b>stable ✓</b> = JOUER à tous les relevés de la dernière minute ; <b>instable</b> = a oscillé pendant la dernière minute ; <b>nouveau</b> = ne passait pas il y a 1 min (prudence : l'EV peut encore retomber).</div>`;
   const resume = jouer.length
     ? `<details id="drz-ajouer" style="border-bottom:1px solid var(--border);background:var(--green-dim)"${ajOuvert ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À JOUER EN PLACÉ SIMPLE (${jouer.length}) · avec les mises du dernier relevé</summary><div style="padding:0 14px 8px">${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · ${f.txt} <span class="pp-q">· ${f.rg}${f.rg > 1 ? 'e' : 'er'} Conseil · EV ${fmt2(f.ev)} · ${f.rTxt} · cote gagnant ${f.cote}</span>${f.st || ''}</div>`).join('')}</div></details>`
     : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucun cheval ne passe la règle avec les mises actuelles : <b>on ne joue pas</b> (à revoir juste avant chaque départ).</div>`;
@@ -4742,6 +4795,7 @@ async function chargerDrzcp(force) {
     }
     const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return (!co.plat && !E.nts[k]) || !E.res[k]; });
     for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
+    await _drzSrvFenetre(E);
     drzcpEtat = E; drzcpCharge = true;
     _drzcpRendu();
   } catch (e) {
@@ -4762,7 +4816,7 @@ async function _drzcpMaj(k, btn) {
   const E = drzcpEtat; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   const [r, c] = k.split('-');
-  const [j, , nt] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _drzcpMajProgramme(), _drzGetNotes(E.dateStr, r, c)]);
+  const [j, , nt] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _drzcpMajProgramme(), _drzGetNotes(E.dateStr, r, c), _drzSrvMaj(E.dateStr, k, true)]);
   if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); }
   if (nt) { E.nts[k] = nt; (E.tnts = E.tnts || {})[k] = Date.now(); }
   _drzcpRendu(k);
@@ -4774,6 +4828,7 @@ async function _drzcpMajToutes(btn) {
   for (let i = 0; i < E.courses.length; i += 4) {
     await Promise.all(E.courses.slice(i, i + 4).map(async co => { const k = `${co.r}-${co.c}`, j = await _drzGetMasses(E.dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }));
   }
+  await _drzSrvFenetre(E);
   _drzcpRendu();
 }
 function _drzcpRendu(kFocus) {
@@ -4820,7 +4875,13 @@ function _drzcpRendu(kFocus) {
         const nH = ((ch(Number(h.numero)).perfs) || []).filter(p => p.date && p.date < E.dateIso).length; if (nH >= 3) top3.add(Number(h.numero));
       });
     }
-    const ok = [], lignes = [], tr = _drzTrace(E, k);
+    const evalM = Mx => {      // même règle, avec les masses d'un relevé du serveur
+      if (!Mx.cp_mises || !(Number(Mx.tot_g) > 0 && Number(Mx.cp_total) > 0)) return {};
+      const m = _drzMises(nums, nums.map(n => Number(ch(n).cote) || 0), Mx), o = {};
+      _drzcpCalc(m.sg, P.a, nums, Mx.cp_mises, Number(Mx.cp_total), P.trj).forEach(q => { const et = !co.etr && top3.has(q.a) && top3.has(q.b); o[`${q.a}-${q.b}`] = [q.ev, q.ev >= seuil || (et && q.ev >= DRZCP_ETOILE)]; });
+      return o;
+    };
+    const ok = [], lignes = [], tr = _drzTrace(E, k, evalM);
     paires.forEach(q => {
       const et = !co.etr && top3.has(q.a) && top3.has(q.b), bon = q.ev >= seuil || (et && q.ev >= DRZCP_ETOILE);      // ★ : France seulement (négatif à l'étranger au backtest)
       q.bon = bon; q.et = et; tr.note(`${q.a}-${q.b}`, q.ev, bon);
@@ -4849,7 +4910,7 @@ function _drzcpRendu(kFocus) {
     nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();const e=document.getElementById('${id}');e.open=true;e.scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.items.length} c.${nJ ? ' · ' + nJ + '✓' : ''}</span></a>`;
     body += `<details id="${id}" class="pp-reu"${nJ || ouverts.has(id) ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu || ''}</span><span class="pp-reu-c">${rd.items.length} course${rd.items.length > 1 ? 's' : ''}${nJ ? ' · ' + nJ + ' à jouer' : ''}</span><span style="margin-left:auto;font-size:12px;color:var(--gold-lite)">▾</span></summary>${rd.items.join('')}</details>`;
   }
-  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises fixes.</b> Backtest sur les mises <b>finales</b> (période jamais vue), attelé France : EV ≥ 1,30 → ROI ≈ +22 % (1 192 paris, marge +6 % à +39 %) ; EV ≥ 1,10 → +17 % (3 411 paris, marge +7 % à +26 %) ; ★ paire du top 3 Conseil avec EV ≥ 1,10 → +38 % (332 paris, marge +11 % à +66 %). Attelé étranger, EV ≥ 1,20 : +21 % (677 paris). <b>Plat étranger</b> hors USA et Angleterre/Irlande (ajouté le 13/12), EV ≥ 1,20 : sur 8 000 courses de 2023-2025 <b>jamais vues</b>, tout le plat étranger → +21 % (3 503 paris, marge +13 % à +30 %), dont Amérique du Sud +18 % (1 349 paris, +5 % à +31 %), Hong Kong +27 %, autres pays +36 % ; USA ≈ 0 %, Angleterre/Irlande −7 % → exclus. Une paire n'est placée qu'<b>environ 1 fois sur 5</b> : attends-toi à de longues séries perdantes. L'EV bouge jusqu'au départ : <b>regarde 1 à 3 min avant</b> et appuie sur ↺ mises (il relit aussi les partants : un non-partant de dernière minute disparaît). <b>↗ / ↘ 1,45 (il y a 40 s)</b> = EV au dernier relevé d'au moins 30 s plus ancien (à défaut, le plus ancien de la course) ; <b>stable ✓</b> = déjà JOUER au relevé précédent et à un relevé d'au moins 30 s plus ancien ; <b>nouveau</b> = vient de passer JOUER (prudence, l'EV peut encore retomber).</div>`;
+  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises fixes.</b> Backtest sur les mises <b>finales</b> (période jamais vue), attelé France : EV ≥ 1,30 → ROI ≈ +22 % (1 192 paris, marge +6 % à +39 %) ; EV ≥ 1,10 → +17 % (3 411 paris, marge +7 % à +26 %) ; ★ paire du top 3 Conseil avec EV ≥ 1,10 → +38 % (332 paris, marge +11 % à +66 %). Attelé étranger, EV ≥ 1,20 : +21 % (677 paris). <b>Plat étranger</b> hors USA et Angleterre/Irlande (ajouté le 13/12), EV ≥ 1,20 : sur 8 000 courses de 2023-2025 <b>jamais vues</b>, tout le plat étranger → +21 % (3 503 paris, marge +13 % à +30 %), dont Amérique du Sud +18 % (1 349 paris, +5 % à +31 %), Hong Kong +27 %, autres pays +36 % ; USA ≈ 0 %, Angleterre/Irlande −7 % → exclus. Une paire n'est placée qu'<b>environ 1 fois sur 5</b> : attends-toi à de longues séries perdantes. L'EV bouge jusqu'au départ : <b>regarde 1 à 3 min avant</b> et appuie sur ↺ mises (il relit aussi les partants : un non-partant de dernière minute disparaît). <b>↗ / ↘ 1,45 (il y a 1 min)</b> = EV il y a environ 1 min, d'après les relevés que le serveur fait toutes les 30 s dans les 10 dernières minutes de chaque course (à défaut, d'après tes propres « ↺ mises ») ; <b>stable ✓</b> = JOUER à tous les relevés de la dernière minute ; <b>instable</b> = a oscillé pendant la dernière minute ; <b>nouveau</b> = ne passait pas il y a 1 min (prudence : l'EV peut encore retomber).</div>`;
   const resume = jouer.length
     ? `<details id="drzcp-ajouer" style="border-bottom:1px solid var(--border);background:var(--green-dim)"${ajOuvert ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À JOUER EN COUPLÉ PLACÉ (${jouer.length}) · avec les mises du dernier relevé</summary><div style="padding:0 14px 8px">${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · <b>${f.txt}</b>${f.et ? ' <span style="color:var(--gold-lite)">★</span>' : ''} <span class="pp-q">· ${f.noms} · EV ${fmt2(f.ev)}${f.moy != null ? ' · rapport ≈ ' + fmt2(f.moy) : ''}</span>${f.st || ''}</div>`).join('')}</div></details>`
     : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune paire ne passe la règle avec les mises actuelles : <b>on ne joue pas</b> (à revoir juste avant chaque départ).</div>`;
@@ -4908,6 +4969,7 @@ async function chargerDrzcg(force) {
     }
     const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return !E.nts[k] || !E.res[k]; });
     for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
+    await _drzSrvFenetre(E);
     drzcgEtat = E; drzcgCharge = true;
     _drzcgRendu();
   } catch (e) {
@@ -4928,7 +4990,7 @@ async function _drzcgMaj(k, btn) {
   const E = drzcgEtat; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   const [r, c] = k.split('-');
-  const [j, , nt] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _drzcgMajProgramme(), _drzGetNotes(E.dateStr, r, c)]);
+  const [j, , nt] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _drzcgMajProgramme(), _drzGetNotes(E.dateStr, r, c), _drzSrvMaj(E.dateStr, k, true)]);
   if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); }
   if (nt) { E.nts[k] = nt; (E.tnts = E.tnts || {})[k] = Date.now(); }
   _drzcgRendu(k);
@@ -4940,6 +5002,7 @@ async function _drzcgMajToutes(btn) {
   for (let i = 0; i < E.courses.length; i += 4) {
     await Promise.all(E.courses.slice(i, i + 4).map(async co => { const k = `${co.r}-${co.c}`, j = await _drzGetMasses(E.dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }));
   }
+  await _drzSrvFenetre(E);
   _drzcgRendu();
 }
 function _drzcgRendu(kFocus) {
@@ -4980,7 +5043,19 @@ function _drzcgRendu(kFocus) {
     const brut = cs.every(h => h.score_brut != null);
     const rk = cs.slice().sort((a, b) => brut ? b.score_brut - a.score_brut : ((b.note_pmu - a.note_pmu) || ((b.proba_pmu || 0) - (a.proba_pmu || 0)))).slice(0, 3).map(h => Number(h.numero));
     const nH = n => (ch(n).perfs || []).filter(x => x.date && x.date < E.dateIso).length;
-    const tot = Number(M.cg_total), ok = [], lignes = [], tr = _drzTrace(E, k);
+    const evalM = Mx => {      // même règle, avec les masses d'un relevé du serveur
+      if (!Mx.cg_mises || !(Number(Mx.tot_g) > 0 && Number(Mx.cg_total) > 0)) return {};
+      const m = _drzMises(nums, nums.map(n => Number(ch(n).cote) || 0), Mx), pp = nz(m.sg.map(x => Math.pow(x, DRZCG_P.a))), qq = nz(pp.map(x => Math.pow(x, DRZ_L2))), tt = Number(Mx.cg_total), o = {};
+      [[0, 1], [0, 2], [1, 2]].forEach(([u, v]) => {
+        if (rk[u] == null || rk[v] == null) return;
+        const [a, b] = [rk[u], rk[v]].sort((x, y) => x - y), i = nums.indexOf(a), j = nums.indexOf(b), key = `${a}-${b}`, s = Number(Mx.cg_mises[key]) || 0;
+        if (s <= 0) return;
+        const Pr = pp[i] * qq[j] / (1 - qq[i]) + pp[j] * qq[i] / (1 - qq[j]), e = Pr * Math.max(DRZ_MINI, DRZCG_P.trj * (tt + DRZ_MISE) / (s + DRZ_MISE));
+        o[key] = [e, nH(a) >= 3 && nH(b) >= 3 && e >= DRZCG_SEUIL];
+      });
+      return o;
+    };
+    const tot = Number(M.cg_total), ok = [], lignes = [], tr = _drzTrace(E, k, evalM);
     [[0, 1], [0, 2], [1, 2]].forEach(([u, v]) => {
       if (rk[u] == null || rk[v] == null) return;
       const [a, b] = [rk[u], rk[v]].sort((x, y) => x - y), i = nums.indexOf(a), j = nums.indexOf(b), key = `${a}-${b}`;
@@ -5009,7 +5084,7 @@ function _drzcgRendu(kFocus) {
     nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();const e=document.getElementById('${id}');e.open=true;e.scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.items.length} c.${nJ ? ' · ' + nJ + '✓' : ''}</span></a>`;
     body += `<details id="${id}" class="pp-reu"${nJ || ouverts.has(id) ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu || ''}</span><span class="pp-reu-c">${rd.items.length} course${rd.items.length > 1 ? 's' : ''}${nJ ? ' · ' + nJ + ' à jouer' : ''}</span><span style="margin-left:auto;font-size:12px;color:var(--gold-lite)">▾</span></summary>${rd.items.join('')}</details>`;
   }
-  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises fixes.</b> Backtest sur les mises <b>finales</b>, attelé France, paire du top 3 du Conseil avec EV ≥ 1,10 : 1re moitié ≈ +21 % (510 paris), 2e moitié jamais vue ≈ +42 % (428 paris, marge +6 % à +78 %). Une paire ne fait 1-2 qu'<b>environ 1 fois sur 8</b> : attends-toi à de longues séries perdantes et à de gros écarts d'un mois à l'autre. L'EV bouge jusqu'au départ : <b>regarde 1 à 3 min avant</b> et appuie sur ↺ mises (il relit aussi les partants : un non-partant de dernière minute disparaît). <b>↗ / ↘ 1,45 (il y a 40 s)</b> = EV au dernier relevé d'au moins 30 s plus ancien (à défaut, le plus ancien de la course) ; <b>stable ✓</b> = déjà JOUER au relevé précédent et à un relevé d'au moins 30 s plus ancien ; <b>nouveau</b> = vient de passer JOUER (prudence, l'EV peut encore retomber).</div>`;
+  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises fixes.</b> Backtest sur les mises <b>finales</b>, attelé France, paire du top 3 du Conseil avec EV ≥ 1,10 : 1re moitié ≈ +21 % (510 paris), 2e moitié jamais vue ≈ +42 % (428 paris, marge +6 % à +78 %). Une paire ne fait 1-2 qu'<b>environ 1 fois sur 8</b> : attends-toi à de longues séries perdantes et à de gros écarts d'un mois à l'autre. L'EV bouge jusqu'au départ : <b>regarde 1 à 3 min avant</b> et appuie sur ↺ mises (il relit aussi les partants : un non-partant de dernière minute disparaît). <b>↗ / ↘ 1,45 (il y a 1 min)</b> = EV il y a environ 1 min, d'après les relevés que le serveur fait toutes les 30 s dans les 10 dernières minutes de chaque course (à défaut, d'après tes propres « ↺ mises ») ; <b>stable ✓</b> = JOUER à tous les relevés de la dernière minute ; <b>instable</b> = a oscillé pendant la dernière minute ; <b>nouveau</b> = ne passait pas il y a 1 min (prudence : l'EV peut encore retomber).</div>`;
   const resume = jouer.length
     ? `<details id="drzcg-ajouer" style="border-bottom:1px solid var(--border);background:var(--green-dim)"${ajOuvert ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À JOUER EN COUPLÉ GAGNANT (${jouer.length}) · avec les mises du dernier relevé</summary><div style="padding:0 14px 8px">${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · <b>${f.txt}</b> <span style="color:var(--gold-lite)">★</span> <span class="pp-q">· ${f.noms} · EV ${fmt2(f.ev)} · rapport ≈ ${fmt2(f.rap)}</span>${f.st || ''}</div>`).join('')}</div></details>`
     : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune paire ne passe la règle avec les mises actuelles : <b>on ne joue pas</b> (à revoir juste avant chaque départ).</div>`;

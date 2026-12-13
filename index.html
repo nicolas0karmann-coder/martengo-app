@@ -313,6 +313,8 @@ input[readonly]{opacity:.5;cursor:default}
 #toast{position:fixed;bottom:calc(var(--safe-bot) + 88px);left:50%;transform:translateX(-50%) translateY(16px);background:var(--bg3);border:1px solid var(--border2);color:var(--text);font-family:'Space Mono',monospace;font-size:11px;padding:12px 20px;border-radius:30px;opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;white-space:nowrap;z-index:100;letter-spacing:.5px}
 #btn-haut{position:fixed;right:14px;bottom:calc(var(--safe-bot) + 88px);z-index:60;display:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--gold-lite);background:var(--bg3);color:var(--gold-lite);font-size:18px;line-height:1;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer}
 #btn-haut.show{display:flex}
+/* onglets Dr Z : tout le contenu agrandi d'un bloc (texte et espacements ensemble → mise en page inchangée) ; réglable 100 / 115 / 130 % */
+#drz-content,#drzcp-content,#drzcg-content{zoom:var(--drz-zoom,1.15)}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.success{border-color:rgba(58,145,98,.5);color:#5fcd8a}
 #toast.error{border-color:rgba(140,58,58,.5);color:#e05c5c}
@@ -4383,6 +4385,15 @@ function _navReplier() { const n = document.querySelector('nav.nav'); if (n) n.c
 // Backtest (mises FINALES, Conseil rejoué, 2e moitié jamais vue), n°1 + EV ≥ 1 : attelé France +3,1 % (687 paris, IC95 −4 / +10) ; attelé étranger +8 % (195, −2 / +20) ;
 // plat France +12 % (217, −3 / +27). Plat étranger négatif → exclu. Non démontré. Réglages (α, part redistribuée) calibrés séparément pour chaque zone.
 const DRZ_P = { attele: { a: 1.14, trj: 0.898 }, attele_etr: { a: 1.10, trj: 0.898 }, galop: { a: 1.10, trj: 0.899 }, galop_sa: { a: 1.04, trj: 0.897 } }, DRZ_MISE = 2, DRZ_MINI = 1.05, DRZ_L2 = 0.76, DRZ_L3 = 0.62;
+// taille du texte des onglets Dr Z (bouton « Aa » : 100 → 115 → 130 %), mémorisée sur l'appareil
+const DRZ_TAILLES = [1, 1.15, 1.3];
+let drzZoom = (() => { let z = 1.15; try { const v = parseFloat(localStorage.getItem('drzZoom')); if (DRZ_TAILLES.includes(v)) z = v; } catch (e) {} document.documentElement.style.setProperty('--drz-zoom', z); return z; })();
+function _drzTaille() {
+  drzZoom = DRZ_TAILLES[(DRZ_TAILLES.indexOf(drzZoom) + 1) % DRZ_TAILLES.length];
+  try { localStorage.setItem('drzZoom', drzZoom); } catch (e) {}
+  document.documentElement.style.setProperty('--drz-zoom', drzZoom);
+  document.querySelectorAll('.drz-taille').forEach(b => { b.textContent = 'Aa ' + Math.round(drzZoom * 100) + ' %'; });
+}
 let drzCharge = false, drzEtat = null, _drzSansRoute = false;
 let drzTri = (() => { try { return localStorage.getItem('drzTri') || 'reunion'; } catch (e) { return 'reunion'; } })();      // tri : par réunion ou par heure de départ
 function _drzCalc(sg, sp, tp, trj, a) {
@@ -4568,7 +4579,7 @@ function _drzRendu(kFocus) {
   const eur = x => Math.round(Number(x)).toLocaleString('fr-FR') + ' €';
   const hhmm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const now = new Date(), auj = E.dateIso === now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-  const hdr = `<div class="dash-refresh"><span>🎲 Dr Z · attelé (France + étranger) + plat (France + Amérique du Sud) · ${E.courses.length} courses</span><span><input type="date" id="drz-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){drzCharge=false;chargerDrz(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzCharge=false;chargerDrz(true)" style="${btn}">↺</button></span></div>`;
+  const hdr = `<div class="dash-refresh"><span>🎲 Dr Z · attelé (France + étranger) + plat (France + Amérique du Sud) · ${E.courses.length} courses</span><span><input type="date" id="drz-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){drzCharge=false;chargerDrz(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzCharge=false;chargerDrz(true)" style="${btn}">↺</button> <button class="drz-taille" onclick="_drzTaille()" title="taille du texte : 100 / 115 / 130 %" style="${btn}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
   const byR = {}, jouer = [], flat = [], parH = drzTri === 'heure';
   E.courses.slice().sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
     const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k], P = DRZ_P[co.disc === 'attele' && co.etr ? 'attele_etr' : co.sa ? 'galop_sa' : co.disc];
@@ -4767,7 +4778,7 @@ function _drzcpRendu(kFocus) {
   const hhmm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const court = s => { s = String(s || ''); return s.length > 14 ? s.slice(0, 13) + '…' : s; };
   const now = new Date(), auj = E.dateIso === now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-  const hdr = `<div class="dash-refresh"><span>🎯 Dr Z CP · couplé placé · attelé + plat étranger · ${E.courses.length} courses</span><span><input type="date" id="drzcp-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){drzcpCharge=false;chargerDrzcp(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzcpCharge=false;chargerDrzcp(true)" style="${btn}">↺</button></span></div>`;
+  const hdr = `<div class="dash-refresh"><span>🎯 Dr Z CP · couplé placé · attelé + plat étranger · ${E.courses.length} courses</span><span><input type="date" id="drzcp-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){drzcpCharge=false;chargerDrzcp(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzcpCharge=false;chargerDrzcp(true)" style="${btn}">↺</button> <button class="drz-taille" onclick="_drzTaille()" title="taille du texte : 100 / 115 / 130 %" style="${btn}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
   const byR = {}, jouer = [], flat = [], parH = drzcpTri === 'heure';
   E.courses.slice().sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
     const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k], P = DRZCP_P[co.plat ? 'plat_etr' : co.etr ? 'etr' : 'fr'], seuil = co.plat ? DRZCP_SEUIL_PLAT : drzcpSeuil;
@@ -4932,7 +4943,7 @@ function _drzcgRendu(kFocus) {
   const hhmm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const court = s => { s = String(s || ''); return s.length > 14 ? s.slice(0, 13) + '…' : s; };
   const now = new Date(), auj = E.dateIso === now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-  const hdr = `<div class="dash-refresh"><span>🥇 Dr Z CG · couplé gagnant · attelé France · ${E.courses.length} courses</span><span><input type="date" id="drzcg-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){drzcgCharge=false;chargerDrzcg(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzcgCharge=false;chargerDrzcg(true)" style="${btn}">↺</button></span></div>`;
+  const hdr = `<div class="dash-refresh"><span>🥇 Dr Z CG · couplé gagnant · attelé France · ${E.courses.length} courses</span><span><input type="date" id="drzcg-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){drzcgCharge=false;chargerDrzcg(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzcgCharge=false;chargerDrzcg(true)" style="${btn}">↺</button> <button class="drz-taille" onclick="_drzTaille()" title="taille du texte : 100 / 115 / 130 %" style="${btn}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
   const byR = {}, jouer = [], flat = [], parH = drzcgTri === 'heure';
   E.courses.slice().sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
     const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k];

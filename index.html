@@ -4448,6 +4448,17 @@ function _drzLireMasses(js) {
     cp_total: out.cp ? out.cp.total : null, cp_mises: out.cp ? out.cp.mises : null, cp_maj: out.cp ? out.cp.maj : null,
     cg_total: out.cg ? out.cg.total : null, cg_mises: out.cg ? out.cg.mises : null, cg_maj: out.cg ? out.cg.maj : null } : null;
 }
+// MINUTEUR de départ (onglets Dr Z) : « départ dans 2:35 » puis, l'heure passée, « heure passée depuis 0:45 » (mis à jour chaque seconde)
+function _drzDepTxt(t) {
+  const s = Math.round((t - Date.now()) / 1000), a = Math.abs(s), m = Math.floor(a / 60), ss = String(a % 60).padStart(2, '0');
+  if (s > 0) return s >= 3600 ? `départ dans ${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}` : s >= 600 ? `départ dans ${m} min` : `départ dans ${m}:${ss}`;
+  return a >= 3600 ? 'départ passé' : `heure passée depuis ${m}:${ss}`;
+}
+function _drzDepCouleur(t) { const d = t - Date.now(); return d <= 0 ? 'color:#d46a6a' : d < 180000 ? 'color:var(--gold-lite)' : ''; }
+setInterval(() => {
+  if (!_ECRANS_HAUT.includes(currentScreen)) return;
+  document.querySelectorAll('.drz-dep').forEach(e => { const t = Number(e.dataset.t); e.textContent = _drzDepTxt(t); e.style.cssText = _drzDepCouleur(t); });
+}, 1000);
 // TENDANCE DE L'EV d'un relevé des mises à l'autre (onglets Dr Z, Dr Z CP, Dr Z CG) : chaque relevé (horodaté) est mémorisé par course.
 // ↗ / ↘ = EV il y a au moins 30 s (dernier relevé d'au moins 30 s plus ancien ; à défaut le plus ancien disponible) ; « stable ✓ » = déjà JOUER au relevé précédent ET à un relevé d'au moins 30 s plus ancien ; « nouveau » = vient de passer JOUER.
 function _drzTrace(E, k) {
@@ -4585,7 +4596,7 @@ function _drzRendu(kFocus) {
     const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k], P = DRZ_P[co.disc === 'attele' && co.etr ? 'attele_etr' : co.sa ? 'galop_sa' : co.disc];
     const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
     let dep = '', parti = false;
-    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number), mn = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm) - now) / 6e4); parti = mn <= 0; dep = mn > 0 ? ` · départ dans ${mn} min` : ' · départ passé'; }
+    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number), tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
     const add = html => { R.items.push(html); flat.push({ co, html, parti }); };
     const dec = co.heurePrevue && co.heurePrevue !== co.heure ? ` <span style="color:var(--gold-lite)">(décalée, prévue ${co.heurePrevue})</span>` : '';
     const head = `<span class="pp-card-c">${parH ? `R${co.r}C${co.c}` : `C${co.c}`}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${parH && co.lieu ? co.lieu + ' · ' : ''}${co.disc === 'attele' ? (co.etr ? `attelé · étranger${co.pays ? ' (' + co.pays + ')' : ''}` : 'attelé') : co.sa ? `plat · Amérique du Sud (${co.pays}) · <span style="color:var(--gold-lite)">à tester</span>` : 'plat'}${dep}${dec}</span>`;
@@ -4610,7 +4621,7 @@ function _drzRendu(kFocus) {
       const why = nHist < 3 ? `seulement ${nHist} course${nHist > 1 ? 's' : ''} connue${nHist > 1 ? 's' : ''} (Conseil peu fiable)` : e >= seuil ? 'EV suffisante' : `EV < ${fmt2(seuil)}`;
       const rp = rap[j], rTxt = rp.moy != null ? `rapport placé ≈ ${fmt2(rp.moy)}${rp.lo != null && rp.hi > rp.lo ? ` (${fmt(rp.lo)} à ${fmt(rp.hi)})` : ''}` : '';
       if (bon) { ok.push(n); jouer.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: `#${n} ${h.nom || x.nom || ''}`, rg: i + 1, ev: e, rTxt, cote: Number(h.cote) > 0 ? fmt(h.cote) : '–', st: tr.etat('#' + n, bon) }); }
-      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="width:24px" class="pp-q">${i + 1}${i ? 'e' : 'er'}</span><span style="flex:1"><b>#${n}</b> ${h.nom || x.nom || ''}</span></div><div class="pp-q" style="padding-left:46px;font-size:10px;line-height:1.5">cote gagnant ${Number(h.cote) > 0 ? fmt(h.cote) : '–'} · placé ≈ ${Math.round(pl[j] * 100)} %${rTxt ? ' · ' + rTxt : ''} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${e >= seuil ? 'var(--green)' : 'var(--text-mid)'}">EV ${fmt2(e)}</span>${tr.fleche('#' + n, e)} · seuil ${fmt2(seuil)} · ${why}${tr.etat('#' + n, bon)}</div></div>`);
+      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="width:24px" class="pp-q">${i + 1}${i ? 'e' : 'er'}</span><span style="flex:1"><b>#${n}</b> ${h.nom || x.nom || ''}</span></div><div class="pp-q" style="padding-left:46px;font-size:10px;line-height:1.5">cote gagnant ${Number(h.cote) > 0 ? fmt(h.cote) : '–'} · placé ≈ ${Math.round(pl[j] * 100)} %${rTxt ? ' · ' + rTxt : ''} · mise placé sur le cheval ${M.mises_p && M.mises_p[String(n)] != null ? '' : '≈ '}${eur(sp[j])} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${e >= seuil ? 'var(--green)' : 'var(--text-mid)'}">EV ${fmt2(e)}</span>${tr.fleche('#' + n, e)} · seuil ${fmt2(seuil)} · ${why}${tr.etat('#' + n, bon)}</div></div>`);
     });
     const jo = ok.length > 0, col = jo ? 'var(--green)' : 'var(--text-dim)';
     const maj = M.maj ? hhmm(M.maj) : (E.tmas[k] ? hhmm(E.tmas[k]) : '–');
@@ -4784,7 +4795,7 @@ function _drzcpRendu(kFocus) {
     const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k], P = DRZCP_P[co.plat ? 'plat_etr' : co.etr ? 'etr' : 'fr'], seuil = co.plat ? DRZCP_SEUIL_PLAT : drzcpSeuil;
     const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
     let dep = '', parti = false;
-    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number), mn = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm) - now) / 6e4); parti = mn <= 0; dep = mn > 0 ? ` · départ dans ${mn} min` : ' · départ passé'; }
+    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number), tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
     const add = html => { R.items.push(html); flat.push({ co, html, parti }); };
     const dec = co.heurePrevue && co.heurePrevue !== co.heure ? ` <span style="color:var(--gold-lite)">(décalée, prévue ${co.heurePrevue})</span>` : '';
     const head = `<span class="pp-card-c">${parH ? `R${co.r}C${co.c}` : `C${co.c}`}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${parH && co.lieu ? co.lieu + ' · ' : ''}${co.plat ? 'plat' : 'attelé'}${co.etr ? ` · étranger${co.pays ? ' (' + co.pays + ')' : ''}` : ''}${dep}${dec}</span>`;
@@ -4819,7 +4830,7 @@ function _drzcpRendu(kFocus) {
     montrer.forEach(q => {
       const rT = q.moy != null ? `rapport ≈ ${fmt2(q.moy)}${q.lo != null && q.hi > q.lo ? ` (${fmt(q.lo)} à ${fmt(q.hi)})` : ''}` : '';
       const sq = q.et ? Math.min(seuil, DRZCP_ETOILE) : seuil;      // seuil réellement appliqué à cette paire (★ : 1,10)
-      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${q.bon ? 'var(--green)' : '#d46a6a'}">${q.bon ? '✓' : '✗'}</span><span style="flex:1"><b>${q.a} – ${q.b}</b>${q.et ? ' <span title="paire du top 3 du Conseil" style="color:var(--gold-lite)">★</span>' : ''} ${ch(q.a).nom || ''} / ${ch(q.b).nom || ''}</span></div><div class="pp-q" style="padding-left:22px;font-size:10px;line-height:1.5">placée ≈ ${Math.round(q.P * 100)} % · ${rT} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${q.bon ? 'var(--green)' : 'var(--text-mid)'}">EV ${fmt2(q.ev)}</span>${tr.fleche(`${q.a}-${q.b}`, q.ev)} · seuil ${fmt2(sq)}${q.et ? ' (★)' : ''}${tr.etat(`${q.a}-${q.b}`, q.bon)}</div></div>`);
+      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${q.bon ? 'var(--green)' : '#d46a6a'}">${q.bon ? '✓' : '✗'}</span><span style="flex:1"><b>${q.a} – ${q.b}</b>${q.et ? ' <span title="paire du top 3 du Conseil" style="color:var(--gold-lite)">★</span>' : ''} ${ch(q.a).nom || ''} / ${ch(q.b).nom || ''}</span></div><div class="pp-q" style="padding-left:22px;font-size:10px;line-height:1.5">placée ≈ ${Math.round(q.P * 100)} % · ${rT} · mise sur la paire ${eur(q.mise)} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${q.bon ? 'var(--green)' : 'var(--text-mid)'}">EV ${fmt2(q.ev)}</span>${tr.fleche(`${q.a}-${q.b}`, q.ev)} · seuil ${fmt2(sq)}${q.et ? ' (★)' : ''}${tr.etat(`${q.a}-${q.b}`, q.bon)}</div></div>`);
     });
     const jo = ok.length > 0, col = jo ? 'var(--green)' : 'var(--text-dim)';
     const maj = M.cp_maj ? hhmm(M.cp_maj) : M.maj ? hhmm(M.maj) : (E.tmas[k] ? hhmm(E.tmas[k]) : '–');
@@ -4949,7 +4960,7 @@ function _drzcgRendu(kFocus) {
     const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k];
     const R = (byR[co.r] = byR[co.r] || { lieu: co.lieu, items: [] });
     let dep = '', parti = false;
-    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number), mn = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm) - now) / 6e4); parti = mn <= 0; dep = mn > 0 ? ` · départ dans ${mn} min` : ' · départ passé'; }
+    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number), tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
     const add = html => { R.items.push(html); flat.push({ co, html, parti }); };
     const dec = co.heurePrevue && co.heurePrevue !== co.heure ? ` <span style="color:var(--gold-lite)">(décalée, prévue ${co.heurePrevue})</span>` : '';
     const head = `<span class="pp-card-c">${parH ? `R${co.r}C${co.c}` : `C${co.c}`}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${parH && co.lieu ? co.lieu + ' · ' : ''}attelé${dep}${dec}</span>`;
@@ -4979,7 +4990,7 @@ function _drzcgRendu(kFocus) {
       const hist = nH(a) >= 3 && nH(b) >= 3, bon = hist && e != null && e >= DRZCG_SEUIL; tr.note(key, e, bon);
       const why = !hist ? 'moins de 3 courses connues (Conseil peu fiable)' : s <= 0 ? 'paire non publiée (hors des 12 plus jouées) : EV inconnue' : e >= DRZCG_SEUIL ? 'EV suffisante' : `EV < ${fmt2(DRZCG_SEUIL)}`;
       if (bon) { ok.push(key); jouer.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: `${a} – ${b}`, noms: `${court(ch(a).nom)} / ${court(ch(b).nom)}`, ev: e, rap, st: tr.etat(key, bon) }); }
-      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="flex:1"><b>${a} – ${b}</b> <span style="color:var(--gold-lite)">★</span> ${ch(a).nom || ''} / ${ch(b).nom || ''}</span></div><div class="pp-q" style="padding-left:22px;font-size:10px;line-height:1.5">fait 1-2 ≈ ${(P * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %${rap != null ? ' · rapport ≈ ' + fmt2(rap) : ''} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${bon ? 'var(--green)' : 'var(--text-mid)'}">${e != null ? 'EV ' + fmt2(e) : 'EV –'}</span>${tr.fleche(key, e)} · seuil ${fmt2(DRZCG_SEUIL)} · ${why}${tr.etat(key, bon)}</div></div>`);
+      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="flex:1"><b>${a} – ${b}</b> <span style="color:var(--gold-lite)">★</span> ${ch(a).nom || ''} / ${ch(b).nom || ''}</span></div><div class="pp-q" style="padding-left:22px;font-size:10px;line-height:1.5">fait 1-2 ≈ ${(P * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %${rap != null ? ' · rapport ≈ ' + fmt2(rap) : ''}${s > 0 ? ' · mise sur la paire ' + eur(s) : ''} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${bon ? 'var(--green)' : 'var(--text-mid)'}">${e != null ? 'EV ' + fmt2(e) : 'EV –'}</span>${tr.fleche(key, e)} · seuil ${fmt2(DRZCG_SEUIL)} · ${why}${tr.etat(key, bon)}</div></div>`);
     });
     const jo = ok.length > 0, col = jo ? 'var(--green)' : 'var(--text-dim)';
     const maj = M.cg_maj ? hhmm(M.cg_maj) : M.maj ? hhmm(M.maj) : (E.tmas[k] ? hhmm(E.tmas[k]) : '–');

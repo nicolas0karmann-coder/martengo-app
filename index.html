@@ -311,6 +311,8 @@ input[readonly]{opacity:.5;cursor:default}
 .result-pred.top{color:var(--gold)}
 
 #toast{position:fixed;bottom:calc(var(--safe-bot) + 88px);left:50%;transform:translateX(-50%) translateY(16px);background:var(--bg3);border:1px solid var(--border2);color:var(--text);font-family:'Space Mono',monospace;font-size:11px;padding:12px 20px;border-radius:30px;opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;white-space:nowrap;z-index:100;letter-spacing:.5px}
+#btn-haut{position:fixed;right:14px;bottom:calc(var(--safe-bot) + 88px);z-index:60;display:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--gold-lite);background:var(--bg3);color:var(--gold-lite);font-size:18px;line-height:1;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer}
+#btn-haut.show{display:flex}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.success{border-color:rgba(58,145,98,.5);color:#5fcd8a}
 #toast.error{border-color:rgba(140,58,58,.5);color:#e05c5c}
@@ -970,6 +972,7 @@ input[readonly]{opacity:.5;cursor:default}
   </div>
 </div>
 <div id="toast"></div>
+<button id="btn-haut" title="Remonter en haut" onclick="window.scrollTo({top:0,behavior:'smooth'})">⬆</button>
 <script>
 // URL API — HuggingFace uniquement
 const API_URL_PRIMARY   = "https://karmouille69-martengo-api.hf.space";
@@ -1022,12 +1025,17 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ── Navigation ──
+// bouton « ⬆ » flottant (onglets Dr Z) : visible dès qu'on a descendu de plus de 400 px
+const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg'];
+function _majBtnHaut() { const b = document.getElementById('btn-haut'); if (b) b.classList.toggle('show', _ECRANS_HAUT.includes(typeof currentScreen !== 'undefined' ? currentScreen : '') && window.scrollY > 400); }
+window.addEventListener('scroll', _majBtnHaut, { passive: true });
 function goTo(screen) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('screen-'+screen).classList.add('active');
   document.getElementById('tab-'+screen).classList.add('active');
   currentScreen = screen;
+  _majBtnHaut();
   if (screen === 'stats') { chargerStats(); document.getElementById('badge-stats').classList.remove('show'); }
   if (screen === 'dashboard') { document.getElementById('badge-dashboard').classList.remove('show'); }
   if (screen === 'pro') { chargerPro(); }

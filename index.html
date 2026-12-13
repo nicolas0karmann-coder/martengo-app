@@ -4934,6 +4934,9 @@ function _drzcpRendu(kFocus) {
 // Seules les 12 paires les plus jouées sont publiées (mise connue) : une paire du top 3 hors de ces 12 ne peut pas être évaluée.
 // Backtest (mises FINALES), attelé France : 1re moitié +21 % (510 paris) ; 2e moitié jamais vue +42 % (428 paris, IC95 +6 / +78). Attelé étranger négatif → exclu.
 const DRZCG_P = { a: 1.14, trj: 0.765 }, DRZCG_SEUIL = 1.10;
+// plat étranger (ajouté le 13/12) : toutes les paires publiées, sans ★ ni Conseil, EV ≥ 1,30 ; USA exclus (≈ 0 / négatif au backtest)
+const DRZCG_P_PLAT = { a: 1.04, trj: 0.763 }, DRZCG_SEUIL_PLAT = 1.30, DRZCG_PLAT_EXCLUS = ['USA', 'US', 'ETATS-UNIS', 'ÉTATS-UNIS'];
+const _drzcgPlatOk = c => { const p = String(c.pays || '').toUpperCase().trim(); return (_pEtr(p) && !DRZCG_PLAT_EXCLUS.includes(p)) || /SHA ?TIN|HAPPY VALLEY/i.test(String(c.lieu || '')); };
 let drzcgCharge = false, drzcgEtat = null;
 let drzcgTri = (() => { try { return localStorage.getItem('drzcgTri') || 'heure'; } catch (e) { return 'heure'; } })();
 async function chargerDrzcg(force) {
@@ -4950,9 +4953,10 @@ async function chargerDrzcg(force) {
     const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
     if (!resp.ok) throw new Error('Programme indisponible');
     const prog = await resp.json();
-    const att = (prog.courses || []).filter(c => _grilleDiscDepuisProgramme(c.disc) === 'attele');
-    const courses = att.filter(c => !_pEtr(c.pays)).map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure }));
-    const E = { dateStr, dateIso, courses, nEtr: att.length - courses.length, res: {}, nts: {}, mas: {}, tmas: {}, tprog: Date.now() };
+    const tous = (prog.courses || []).map(c => ({ ...c, d: _grilleDiscDepuisProgramme(c.disc) })), att = tous.filter(c => c.d === 'attele');
+    const courses = tous.filter(c => (c.d === 'attele' && !_pEtr(c.pays)) || (c.d === 'galop' && _drzcgPlatOk(c)))      // attelé France + plat étranger hors USA
+      .map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, plat: c.d === 'galop', pays: c.pays }));
+    const E = { dateStr, dateIso, courses, nEtr: att.length - courses.filter(c => !c.plat).length, res: {}, nts: {}, mas: {}, tmas: {}, tprog: Date.now() };
     [drzEtat, drzcpEtat].forEach(D => { if (D && D.dateStr === dateStr) courses.forEach(co => { const k = `${co.r}-${co.c}`; if (D.nts[k] && !E.nts[k]) E.nts[k] = D.nts[k]; if (D.res[k] && !E.res[k]) E.res[k] = D.res[k]; }); });
     let loaded = 0;
     const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement Dr Z CG… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
@@ -4960,14 +4964,14 @@ async function chargerDrzcg(force) {
     const getJ = async url => { for (let t = 0; t < 3; t++) { try { const r = await fetch(url, { signal: AbortSignal.timeout(25000) }); if (r.ok) return await r.json(); } catch (e) {} await new Promise(ok => setTimeout(ok, 700 * (t + 1))); } return null; };
     const charge = async co => {
       const k = `${co.r}-${co.c}`, q = `date=${dateStr}&reunion=${co.r}&course=${co.c}`;
-      if (!E.nts[k]) { const j = await getJ(`${API_URL_PRIMARY}/notes_pmu?${q}`); if (j) E.nts[k] = j; }
+      if (!co.plat && !E.nts[k]) { const j = await getJ(`${API_URL_PRIMARY}/notes_pmu?${q}`); if (j) E.nts[k] = j; }      // plat : pas de Conseil
       if (!E.res[k]) { const j = await getJ(`${API_URL_PRIMARY}/plat_plus?${q}`); if (j) E.res[k] = j; }
       if (!E.mas[k]) { const j = await _drzGetMasses(dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }
     };
     for (let i = 0; i < courses.length; i += 2) {
       await Promise.all(courses.slice(i, i + 2).map(async co => { await charge(co); loaded++; upd(); }));
     }
-    const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return !E.nts[k] || !E.res[k]; });
+    const manq = courses.filter(co => { const k = `${co.r}-${co.c}`; return (!co.plat && !E.nts[k]) || !E.res[k]; });
     for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
     await _drzSrvFenetre(E);
     drzcgEtat = E; drzcgCharge = true;
@@ -5017,7 +5021,7 @@ function _drzcgRendu(kFocus) {
   const hhmm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const court = s => { s = String(s || ''); return s.length > 14 ? s.slice(0, 13) + '…' : s; };
   const now = new Date(), auj = E.dateIso === now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-  const hdr = `<div class="dash-refresh"><span>🥇 Dr Z CG · couplé gagnant · attelé France · ${E.courses.length} courses</span><span><input type="date" id="drzcg-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){drzcgCharge=false;chargerDrzcg(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzcgCharge=false;chargerDrzcg(true)" style="${btn}">↺</button> <button class="drz-taille" onclick="_drzTaille()" title="taille du texte : 100 / 115 / 130 %" style="${btn}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
+  const hdr = `<div class="dash-refresh"><span>🥇 Dr Z CG · couplé gagnant · attelé France + plat étranger · ${E.courses.length} courses</span><span><input type="date" id="drzcg-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){drzcgCharge=false;chargerDrzcg(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzcgCharge=false;chargerDrzcg(true)" style="${btn}">↺</button> <button class="drz-taille" onclick="_drzTaille()" title="taille du texte : 100 / 115 / 130 %" style="${btn}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
   const byR = {}, jouer = [], flat = [], parH = drzcgTri === 'heure';
   E.courses.slice().sort((a, b) => a.r - b.r || a.c - b.c).forEach(co => {
     const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k];
@@ -5026,46 +5030,47 @@ function _drzcgRendu(kFocus) {
     if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number), tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
     const add = html => { R.items.push(html); flat.push({ co, html, parti }); };
     const dec = co.heurePrevue && co.heurePrevue !== co.heure ? ` <span style="color:var(--gold-lite)">(décalée, prévue ${co.heurePrevue})</span>` : '';
-    const head = `<span class="pp-card-c">${parH ? `R${co.r}C${co.c}` : `C${co.c}`}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${parH && co.lieu ? co.lieu + ' · ' : ''}attelé${dep}${dec}</span>`;
+    const head = `<span class="pp-card-c">${parH ? `R${co.r}C${co.c}` : `C${co.c}`}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${parH && co.lieu ? co.lieu + ' · ' : ''}${co.plat ? `plat · étranger${co.pays ? ' (' + co.pays + ')' : ''}` : 'attelé'}${dep}${dec}</span>`;
     const recharger = `<a href="#" onclick="event.preventDefault();_drzcgMaj('${k}',null)" style="color:var(--gold-lite)">recharger</a>`;
     const passer = msg => add(`<div class="pp-card" id="drzcg-${k}"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${msg}</div></div>`);
-    if (!nt || !nt.chevaux || !data || !data.chevaux) return passer(`données du Conseil indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();drzcgCharge=false;chargerDrzcg(true)" style="color:var(--gold-lite)">tout recharger</a>`);
-    const cs = nt.chevaux.filter(h => h.numero != null);
+    if (co.plat ? (!data || !data.chevaux) : (!nt || !nt.chevaux || !data || !data.chevaux)) return passer(co.plat ? `partants indisponibles (l'API n'a pas répondu) · ${recharger}` : `données du Conseil indisponibles (l'API n'a pas répondu) · <a href="#" onclick="event.preventDefault();drzcgCharge=false;chargerDrzcg(true)" style="color:var(--gold-lite)">tout recharger</a>`);
+    const cs = (co.plat ? ((nt && nt.chevaux) || data.chevaux) : nt.chevaux).filter(h => h.numero != null);
     if (cs.length < 8) return passer('moins de 8 partants');
     if (!M) return passer('mises des masses indisponibles' + (_drzSansRoute ? ' : mets à jour api.py (route /masses)' : ' (paris pas encore ouverts ?)') + ' · ' + recharger);
     if (!M.cg_mises) return passer('mises du couplé gagnant absentes : mets à jour api.py (route /masses) · ' + recharger);
     if (!(Number(M.tot_g) > 0 && Number(M.cg_total) > 0)) return passer('masses vides (paris pas encore ouverts ?) · ' + recharger);
-    const ch = n => data.chevaux.find(x => Number(x.numero) === n) || {};
+    const ch = n => data.chevaux.find(x => Number(x.numero) === n) || ((nt && nt.chevaux) || []).find(x => Number(x.numero) === n) || {};
     const nums = cs.map(h => Number(h.numero));
-    const { sg } = _drzMises(nums, nums.map(n => Number(ch(n).cote) || 0), M);
+    const PP = co.plat ? DRZCG_P_PLAT : DRZCG_P, SEUIL = co.plat ? DRZCG_SEUIL_PLAT : DRZCG_SEUIL;
     const nz = v => { const s = v.reduce((x, y) => x + y, 0); return v.map(x => x / s); };
-    const p = nz(sg.map(x => Math.pow(x, DRZCG_P.a))), q2 = nz(p.map(x => Math.pow(x, DRZ_L2)));
-    const brut = cs.every(h => h.score_brut != null);
-    const rk = cs.slice().sort((a, b) => brut ? b.score_brut - a.score_brut : ((b.note_pmu - a.note_pmu) || ((b.proba_pmu || 0) - (a.proba_pmu || 0)))).slice(0, 3).map(h => Number(h.numero));
+    const brut = co.plat || cs.every(h => h.score_brut != null);
+    const rk = co.plat ? [] : cs.slice().sort((a, b) => brut ? b.score_brut - a.score_brut : ((b.note_pmu - a.note_pmu) || ((b.proba_pmu || 0) - (a.proba_pmu || 0)))).slice(0, 3).map(h => Number(h.numero));
     const nH = n => (ch(n).perfs || []).filter(x => x.date && x.date < E.dateIso).length;
+    // paires examinées : attelé = les 3 paires du top 3 du Conseil (★) ; plat étranger = toutes les paires publiées
+    const paires = Mx => co.plat
+      ? Object.keys(Mx.cg_mises || {}).map(key => key.split('-').map(Number)).filter(([a, b]) => nums.includes(a) && nums.includes(b))
+      : [[0, 1], [0, 2], [1, 2]].filter(([u, v]) => rk[u] != null && rk[v] != null).map(([u, v]) => [rk[u], rk[v]].sort((x, y) => x - y));
+    const evalPaires = Mx => {
+      const m = _drzMises(nums, nums.map(n => Number(ch(n).cote) || 0), Mx), pp = nz(m.sg.map(x => Math.pow(x, PP.a))), qq = nz(pp.map(x => Math.pow(x, DRZ_L2))), tt = Number(Mx.cg_total);
+      return paires(Mx).map(([a, b]) => {
+        const i = nums.indexOf(a), j = nums.indexOf(b), key = `${a}-${b}`, s = Number((Mx.cg_mises || {})[key]) || 0;
+        const P = pp[i] * qq[j] / (1 - qq[i]) + pp[j] * qq[i] / (1 - qq[j]);
+        const rap = s > 0 ? Math.max(DRZ_MINI, PP.trj * (tt + DRZ_MISE) / (s + DRZ_MISE)) : null, e = rap != null ? P * rap : null;
+        const hist = co.plat || (nH(a) >= 3 && nH(b) >= 3);
+        return { a, b, key, s, P, rap, e, hist, bon: hist && e != null && e >= SEUIL };
+      });
+    };
     const evalM = Mx => {      // même règle, avec les masses d'un relevé du serveur
       if (!Mx.cg_mises || !(Number(Mx.tot_g) > 0 && Number(Mx.cg_total) > 0)) return {};
-      const m = _drzMises(nums, nums.map(n => Number(ch(n).cote) || 0), Mx), pp = nz(m.sg.map(x => Math.pow(x, DRZCG_P.a))), qq = nz(pp.map(x => Math.pow(x, DRZ_L2))), tt = Number(Mx.cg_total), o = {};
-      [[0, 1], [0, 2], [1, 2]].forEach(([u, v]) => {
-        if (rk[u] == null || rk[v] == null) return;
-        const [a, b] = [rk[u], rk[v]].sort((x, y) => x - y), i = nums.indexOf(a), j = nums.indexOf(b), key = `${a}-${b}`, s = Number(Mx.cg_mises[key]) || 0;
-        if (s <= 0) return;
-        const Pr = pp[i] * qq[j] / (1 - qq[i]) + pp[j] * qq[i] / (1 - qq[j]), e = Pr * Math.max(DRZ_MINI, DRZCG_P.trj * (tt + DRZ_MISE) / (s + DRZ_MISE));
-        o[key] = [e, nH(a) >= 3 && nH(b) >= 3 && e >= DRZCG_SEUIL];
-      });
-      return o;
+      const o = {}; evalPaires(Mx).forEach(q => { if (q.s > 0) o[q.key] = [q.e, q.bon]; }); return o;
     };
     const tot = Number(M.cg_total), ok = [], lignes = [], tr = _drzTrace(E, k, evalM);
-    [[0, 1], [0, 2], [1, 2]].forEach(([u, v]) => {
-      if (rk[u] == null || rk[v] == null) return;
-      const [a, b] = [rk[u], rk[v]].sort((x, y) => x - y), i = nums.indexOf(a), j = nums.indexOf(b), key = `${a}-${b}`;
-      const s = Number((M.cg_mises || {})[key]) || 0;
-      const P = p[i] * q2[j] / (1 - q2[i]) + p[j] * q2[i] / (1 - q2[j]);
-      const rap = s > 0 ? Math.max(DRZ_MINI, DRZCG_P.trj * (tot + DRZ_MISE) / (s + DRZ_MISE)) : null, e = rap != null ? P * rap : null;
-      const hist = nH(a) >= 3 && nH(b) >= 3, bon = hist && e != null && e >= DRZCG_SEUIL; tr.note(key, e, bon);
-      const why = !hist ? 'moins de 3 courses connues (Conseil peu fiable)' : s <= 0 ? 'paire non publiée (hors des 12 plus jouées) : EV inconnue' : e >= DRZCG_SEUIL ? 'EV suffisante' : `EV < ${fmt2(DRZCG_SEUIL)}`;
-      if (bon) { ok.push(key); jouer.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: `${a} – ${b}`, noms: `${court(ch(a).nom)} / ${court(ch(b).nom)}`, ev: e, rap, st: tr.etat(key, bon) }); }
-      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="flex:1"><b>${a} – ${b}</b> <span style="color:var(--gold-lite)">★</span> ${ch(a).nom || ''} / ${ch(b).nom || ''}</span></div><div class="pp-q" style="padding-left:22px;font-size:10px;line-height:1.5">fait 1-2 ≈ ${(P * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %${rap != null ? ' · rapport ≈ ' + fmt2(rap) : ''}${s > 0 ? ' · mise sur la paire ' + eur(s) : ''} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${bon ? 'var(--green)' : 'var(--text-mid)'}">${e != null ? 'EV ' + fmt2(e) : 'EV –'}</span>${tr.fleche(key, e)} · seuil ${fmt2(DRZCG_SEUIL)} · ${why}${tr.etat(key, bon)}</div></div>`);
+    let lst = evalPaires(M); lst.forEach(q => tr.note(q.key, q.e, q.bon));
+    if (co.plat) { lst.sort((u, v) => (v.e || 0) - (u.e || 0)); lst = lst.filter(q => q.bon).concat(lst.filter(q => !q.bon).slice(0, 2)); }      // plat : les paires JOUER + les 2 meilleures autres
+    lst.forEach(({ a, b, key, s, P, rap, e, hist, bon }) => {
+      const why = !hist ? 'moins de 3 courses connues (Conseil peu fiable)' : s <= 0 ? 'paire non publiée (hors des 12 plus jouées) : EV inconnue' : e >= SEUIL ? 'EV suffisante' : `EV < ${fmt2(SEUIL)}`;
+      if (bon) { ok.push(key); jouer.push({ tag: `R${co.r}C${co.c}`, heure: co.heure, txt: `${a} – ${b}`, noms: `${court(ch(a).nom)} / ${court(ch(b).nom)}`, ev: e, rap, st: tr.etat(key, bon), plat: co.plat }); }
+      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="flex:1"><b>${a} – ${b}</b>${co.plat ? '' : ' <span style="color:var(--gold-lite)">★</span>'} ${ch(a).nom || ''} / ${ch(b).nom || ''}</span></div><div class="pp-q" style="padding-left:22px;font-size:10px;line-height:1.5">fait 1-2 ≈ ${(P * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %${rap != null ? ' · rapport ≈ ' + fmt2(rap) : ''}${s > 0 ? ' · mise sur la paire ' + eur(s) : ''} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${bon ? 'var(--green)' : 'var(--text-mid)'}">${e != null ? 'EV ' + fmt2(e) : 'EV –'}</span>${tr.fleche(key, e)} · seuil ${fmt2(SEUIL)} · ${why}${tr.etat(key, bon)}</div></div>`);
     });
     const jo = ok.length > 0, col = jo ? 'var(--green)' : 'var(--text-dim)';
     const maj = M.cg_maj ? hhmm(M.cg_maj) : M.maj ? hhmm(M.maj) : (E.tmas[k] ? hhmm(E.tmas[k]) : '–');
@@ -5084,16 +5089,16 @@ function _drzcgRendu(kFocus) {
     nav += `<a href="#" class="pp-chip" onclick="event.preventDefault();const e=document.getElementById('${id}');e.open=true;e.scrollIntoView({behavior:'smooth',block:'start'})">R${rNum}<span>${rd.items.length} c.${nJ ? ' · ' + nJ + '✓' : ''}</span></a>`;
     body += `<details id="${id}" class="pp-reu"${nJ || ouverts.has(id) ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">R${rNum}</span><span class="pp-reu-l">${rd.lieu || ''}</span><span class="pp-reu-c">${rd.items.length} course${rd.items.length > 1 ? 's' : ''}${nJ ? ' · ' + nJ + ' à jouer' : ''}</span><span style="margin-left:auto;font-size:12px;color:var(--gold-lite)">▾</span></summary>${rd.items.join('')}</details>`;
   }
-  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises fixes.</b> Backtest sur les mises <b>finales</b>, attelé France, paire du top 3 du Conseil avec EV ≥ 1,10 : 1re moitié ≈ +21 % (510 paris), 2e moitié jamais vue ≈ +42 % (428 paris, marge +6 % à +78 %). Une paire ne fait 1-2 qu'<b>environ 1 fois sur 8</b> : attends-toi à de longues séries perdantes et à de gros écarts d'un mois à l'autre. L'EV bouge jusqu'au départ : <b>regarde 1 à 3 min avant</b> et appuie sur ↺ mises (il relit aussi les partants : un non-partant de dernière minute disparaît). <b>↗ / ↘ 1,45 (il y a 1 min)</b> = EV il y a environ 1 min, d'après les relevés que le serveur fait toutes les 30 s dans les 10 dernières minutes de chaque course (à défaut, d'après tes propres « ↺ mises ») ; <b>stable ✓</b> = JOUER à tous les relevés de la dernière minute ; <b>instable</b> = a oscillé pendant la dernière minute ; <b>nouveau</b> = ne passait pas il y a 1 min (prudence : l'EV peut encore retomber).</div>`;
+  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises fixes.</b> Backtest sur les mises <b>finales</b>, attelé France, paire du top 3 du Conseil avec EV ≥ 1,10 : 1re moitié ≈ +21 % (510 paris), 2e moitié jamais vue ≈ +42 % (428 paris, marge +6 % à +78 %). <b>Plat étranger</b> (hors USA, ajouté le 13/12), toutes les paires publiées avec EV ≥ 1,30 : sur 4 483 paris de 2023-2025 <b>jamais vus</b> +31 % (marge +18 % à +44 %), +31 % au total (6 392 paris) ; USA −6 % → exclus. Une paire ne fait 1-2 qu'<b>environ 1 fois sur 8</b> : attends-toi à de longues séries perdantes et à de gros écarts d'un mois à l'autre. L'EV bouge jusqu'au départ : <b>regarde 1 à 3 min avant</b> et appuie sur ↺ mises (il relit aussi les partants : un non-partant de dernière minute disparaît). <b>↗ / ↘ 1,45 (il y a 1 min)</b> = EV il y a environ 1 min, d'après les relevés que le serveur fait toutes les 30 s dans les 10 dernières minutes de chaque course (à défaut, d'après tes propres « ↺ mises ») ; <b>stable ✓</b> = JOUER à tous les relevés de la dernière minute ; <b>instable</b> = a oscillé pendant la dernière minute ; <b>nouveau</b> = ne passait pas il y a 1 min (prudence : l'EV peut encore retomber).</div>`;
   const resume = jouer.length
-    ? `<details id="drzcg-ajouer" style="border-bottom:1px solid var(--border);background:var(--green-dim)"${ajOuvert ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À JOUER EN COUPLÉ GAGNANT (${jouer.length}) · avec les mises du dernier relevé</summary><div style="padding:0 14px 8px">${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · <b>${f.txt}</b> <span style="color:var(--gold-lite)">★</span> <span class="pp-q">· ${f.noms} · EV ${fmt2(f.ev)} · rapport ≈ ${fmt2(f.rap)}</span>${f.st || ''}</div>`).join('')}</div></details>`
+    ? `<details id="drzcg-ajouer" style="border-bottom:1px solid var(--border);background:var(--green-dim)"${ajOuvert ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À JOUER EN COUPLÉ GAGNANT (${jouer.length}) · avec les mises du dernier relevé</summary><div style="padding:0 14px 8px">${jouer.map(f => `<div style="font-size:12px;padding:2px 0"><b>${f.tag}</b> <span class="pp-q">${f.heure || ''}</span> · <b>${f.txt}</b>${f.plat ? '' : ' <span style="color:var(--gold-lite)">★</span>'} <span class="pp-q">· ${f.noms} · EV ${fmt2(f.ev)} · rapport ≈ ${fmt2(f.rap)}</span>${f.st || ''}</div>`).join('')}</div></details>`
     : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucune paire ne passe la règle avec les mises actuelles : <b>on ne joue pas</b> (à revoir juste avant chaque départ).</div>`;
   const tb = (v, lab) => `<button onclick="drzcgTri='${v}';try{localStorage.setItem('drzcgTri','${v}')}catch(e){};_drzcgRendu()" style="${btn}${drzcgTri === v ? ';color:var(--gold-lite);border-color:var(--gold-lite)' : ''}">${lab}</button>`;
   const toutes = `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pp-q" style="font-size:9px">Trier :</span>${tb('reunion', 'par réunion')}${tb('heure', 'par heure')}<button onclick="_drzcgMajToutes(this)" style="${btn};margin-left:auto">↺ Actualiser toutes les mises</button></div>`;
-  const info = `<b>Idée</b> : le <b>Conseil choisit</b>, Dr Z vérifie le prix. Pour chaque course, on regarde les 3 paires que l'on peut former avec le <b>top 3 du Conseil</b> (score brut du modèle, sans la cote). On joue une paire en <b>couplé gagnant</b> si son espérance de gain (EV) atteint ${fmt2(DRZCG_SEUIL)} : 1,10 € rendu en moyenne pour 1 € misé.<br><br>`
-    + `<b>Calcul</b> : chance de gagner de chaque cheval = part de la masse internet du simple gagnant (corrigée : α ${fmt2(DRZCG_P.a)}) ; chance que la paire fasse 1-2 ou 2-1 = méthode de Harville « escomptée ». Rapport = part redistribuée (≈ ${fmt2(DRZCG_P.trj)}) × masse du couplé gagnant / mise sur la paire, ta mise de ${DRZ_MISE} € comprise. Recalculés ainsi, les vrais rapports sont retrouvés à ±10 % près dans 99 % des cas (ils sont en moyenne 4 % plus élevés : l'EV affichée est plutôt prudente).<br><br>`
-    + `<b>Conditions</b> : attelé en France, ≥ 8 partants, les deux chevaux avec au moins 3 courses connues, paire parmi les 12 plus jouées (sinon sa mise n'est pas publiée et l'EV est inconnue).${E.nEtr ? ` ${E.nEtr} course${E.nEtr > 1 ? 's' : ''} d'attelé à l'étranger ignorée${E.nEtr > 1 ? 's' : ''} (négatif au backtest).` : ''}<br><br>`
-    + `<b>Backtest</b> (backtest_couple_gagnant.py, mises finales) : paire du top 3 Conseil + EV ≥ 1,10 → +21 % puis +42 % ; même règle au couplé placé (onglet Dr Z CP) → +26 % puis +38 %. Dr Z seul en couplé gagnant (sans le Conseil) : +3 % puis +18 %, 1re moitié trop faible → non retenu. <b>Limite majeure</b> : au moment où tu paries, une partie de l'argent n'est pas encore jouée ; l'EV affichée peut bouger jusqu'au départ.`;
+  const info = `<b>Idée</b> — <b>attelé France</b> : le <b>Conseil choisit</b>, Dr Z vérifie le prix. Pour chaque course, on regarde les 3 paires que l'on peut former avec le <b>top 3 du Conseil</b> (score brut du modèle, sans la cote). On joue une paire en <b>couplé gagnant</b> si son espérance de gain (EV) atteint ${fmt2(DRZCG_SEUIL)} : 1,10 € rendu en moyenne pour 1 € misé. <b>Plat étranger</b> (hors USA) : pas de Conseil (il n'apporte rien sur ces courses) ; on regarde <b>toutes les paires publiées</b> et on joue celles dont l'EV atteint ${fmt2(DRZCG_SEUIL_PLAT)} (seuil plus haut : il laisse de la marge contre les mouvements de dernière minute).<br><br>`
+    + `<b>Calcul</b> : chance de gagner de chaque cheval = part de la masse internet du simple gagnant (corrigée : α ${fmt2(DRZCG_P.a)} en attelé, ${fmt2(DRZCG_P_PLAT.a)} en plat) ; chance que la paire fasse 1-2 ou 2-1 = méthode de Harville « escomptée ». Rapport = part redistribuée (≈ ${fmt2(DRZCG_P.trj)} en attelé, ${fmt2(DRZCG_P_PLAT.trj)} en plat) × masse du couplé gagnant / mise sur la paire, ta mise de ${DRZ_MISE} € comprise. Recalculés ainsi, les vrais rapports sont retrouvés à ±10 % près dans 99 % des cas (ils sont en moyenne 4 % plus élevés : l'EV affichée est plutôt prudente).<br><br>`
+    + `<b>Conditions</b> : ≥ 8 partants, paire parmi les 12 plus jouées (sinon sa mise n'est pas publiée et l'EV est inconnue) ; attelé en France : les deux chevaux avec au moins 3 courses connues ; plat : à l'étranger seulement, USA exclus.${E.nEtr ? ` ${E.nEtr} course${E.nEtr > 1 ? 's' : ''} d'attelé à l'étranger ignorée${E.nEtr > 1 ? 's' : ''} (négatif au backtest).` : ''}<br><br>`
+    + `<b>Backtest</b> (backtest_couple_gagnant.py, mises finales) : paire du top 3 Conseil + EV ≥ 1,10 → +21 % puis +42 % ; même règle au couplé placé (onglet Dr Z CP) → +26 % puis +38 %. Dr Z seul en couplé gagnant (sans le Conseil) : +3 % puis +18 %, 1re moitié trop faible → non retenu en attelé. Plat étranger (cp_plat_pays.py), EV ≥ 1,30, sur 2023-2025 jamais vu : tout +31 %, Hong Kong +31 %, autres pays +54 %, Angleterre/Irlande +41 %, Amérique du Sud +16 %, USA −18 % (exclus) ; EV ≥ 1,20 : +21 %. <b>Limite majeure</b> : au moment où tu paries, une partie de l'argent n'est pas encore jouée ; l'EV affichée peut bouger jusqu'au départ.`;
   el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary>` + bandeau + `<div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + toutes + (nav ? `<div class="pp-nav">${nav}</div>` : '') + (body || '<div class="empty"><div class="empty-icon">🥇</div>Aucune course d\'attelé en France ce jour-là</div>');
   const c = kFocus && document.getElementById('drzcg-' + kFocus);
   if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); else if (c.scrollIntoView) c.scrollIntoView({ block: 'center' }); }

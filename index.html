@@ -4695,7 +4695,7 @@ function _drzresRendu(kFocus) {
     + `<b>non joué ici</b> = discipline ou pays exclu de cet onglet (voir ses règles) ; <b>rien à jouer</b> = aucune EV au-dessus du seuil ; <b>PASSER</b> = données manquantes ou course non jouable. `
     + `Les règles détaillées et les backtests sont dans l'ℹ️ de chaque onglet. ⚠️ Plusieurs paris dans une même course reposent souvent sur le même cheval : c'est un seul gros pari.${nJ ? '' : ''}`;
   el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ À propos du résumé</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>`
-    + resume + barre + (body || `<div class="empty"><div class="empty-icon">📋</div>${drzresFiltre === 'jouer' ? 'Aucune course avec un pari à jouer' : 'Aucune course ce jour-là'}</div>`);
+    + barre + (body || `<div class="empty"><div class="empty-icon">📋</div>${drzresFiltre === 'jouer' ? 'Aucune course avec un pari à jouer' : 'Aucune course ce jour-là'}</div>`);
   const c = kFocus && document.getElementById('drzres-' + kFocus);
   if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); }
   else window.scrollTo(0, y0);

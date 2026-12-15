@@ -4468,10 +4468,15 @@ function _drzDepTxt(t) {
   if (s > 0) return s >= 3600 ? `départ dans ${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}` : s >= 600 ? `départ dans ${m} min` : `départ dans ${m}:${ss}`;
   return a >= 3600 ? 'départ passé' : `heure passée depuis ${m}:${ss}`;
 }
+// Résumé Dr Z : compte à rebours en gras et plus gros ; jaune à moins de 3 min, VERT dans la dernière minute (le bon moment pour jouer), rouge une fois l'heure passée
+function _drzresDepStyle(t) {
+  const d = t - Date.now(), b = "font-family:'Space Mono',monospace;font-weight:700;font-size:13px;white-space:nowrap;";
+  return b + (d <= 0 ? 'color:#e06c6c' : d <= 60000 ? 'color:#5fd394;background:var(--green-dim);padding:1px 6px;border-radius:4px' : d < 180000 ? 'color:var(--gold-lite)' : 'color:var(--text)');
+}
 function _drzDepCouleur(t) { const d = t - Date.now(); return d <= 0 ? 'color:#d46a6a' : d < 180000 ? 'color:var(--gold-lite)' : ''; }
 setInterval(() => {
   if (!_ECRANS_HAUT.includes(currentScreen)) return;
-  document.querySelectorAll('.drz-dep').forEach(e => { const t = Number(e.dataset.t); e.textContent = _drzDepTxt(t); e.style.cssText = _drzDepCouleur(t); });
+  document.querySelectorAll('.drz-dep').forEach(e => { const t = Number(e.dataset.t); e.textContent = _drzDepTxt(t); e.style.cssText = e.classList.contains('drzres-dep') ? _drzresDepStyle(t) : _drzDepCouleur(t); });
 }, 1000);
 // RELEVÉS DU SERVEUR (enregistreur d'api.py : mises toutes les 30 s pendant les 10 dernières minutes de chaque course)
 // → la tendance de l'EV et « stable ✓ » s'appuient sur eux quand ils existent (sinon sur tes propres « ↺ mises »).
@@ -4614,6 +4619,7 @@ function _drzresRendu(kFocus) {
   const el = document.getElementById('drzres-content'); if (!el) return;
   const X = { sp: _drzRes.sp, cp: _drzRes.cp, cg: _drzRes.cg }, E0 = (X.sp || X.cp || X.cg || {}).E;
   const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
+  const btnMaj = "background:var(--gold-dim);border:1px solid var(--gold-lite);color:var(--gold-lite);border-radius:4px;padding:4px 10px;font-family:'Space Mono',monospace;font-size:10px;font-weight:700;cursor:pointer";
   if (!E0) { el.innerHTML = `<div class="empty"><div class="empty-icon">📋</div>Les onglets Dr Z n'ont pas pu être chargés<br><button class="btn secondary" onclick="drzresCharge=false;chargerDrzres(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`; return; }
   const c0 = kFocus && document.getElementById('drzres-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
   const ouverts = new Set([...el.querySelectorAll('details[open]')].map(d => d.id).filter(Boolean)), premier = !el.querySelector('#drzres-ajouer');
@@ -4647,7 +4653,7 @@ function _drzresRendu(kFocus) {
   const tous = [], cartes = [];
   [...C.values()].forEach(m => {
     const k = m.k; let tD = null, dep = '', parti = false;
-    if (auj && /^\d\d:\d\d$/.test(m.heure || '')) { const [hh, mm] = m.heure.split(':').map(Number); tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
+    if (auj && /^\d\d:\d\d$/.test(m.heure || '')) { const [hh, mm] = m.heure.split(':').map(Number); tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = `<div style="padding:2px 10px 6px"><span class="drz-dep drzres-dep" data-t="${tD}" style="${_drzresDepStyle(tD)}">${_drzDepTxt(tD)}</span></div>`; }
     let nb = 0, tmas = 0; const lignes = [];
     TYPES.forEach(([t, lab, court]) => {
       const R = X[t]; let corps;
@@ -4666,9 +4672,9 @@ function _drzresRendu(kFocus) {
     if (drzresFiltre === 'jouer' && !nb) return;
     const col = nb ? 'var(--green)' : 'var(--text-dim)';
     const dec = m.heurePrevue && m.heurePrevue !== m.heure ? ` <span style="color:var(--gold-lite)">(décalée, prévue ${m.heurePrevue})</span>` : '';
-    const head = `<span class="pp-card-c">R${m.r}C${m.c}</span><span class="pp-card-h">${m.heure || ''}</span><span class="pp-q" style="font-size:10px">${m.lieu ? m.lieu + ' · ' : ''}${m.plat ? 'plat' : 'attelé'}${m.etr ? ' · étranger' + (m.pays ? ' (' + m.pays + ')' : '') : ''}${dec}${dep}</span>`;
-    const html = `<div class="pp-card" id="drzres-${k}"${nb ? ` style="border-left-color:${col}"` : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${col};background:${nb ? 'var(--green-dim)' : 'var(--bg3)'}">${nb ? `JOUER · ${nb} pari${nb > 1 ? 's' : ''}` : 'PASSER'}</span></div>`
-      + lignes.join('') + `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">mises relevées ${tmas ? hhmm(tmas) : '–'} <button onclick="_drzresMaj('${k}',this)" style="${btn}">↺ mises (les 3 paris)</button></div></div>`;
+    const head = `<span class="pp-card-c">R${m.r}C${m.c}</span><span class="pp-card-h">${m.heure || ''}</span><span class="pp-q" style="font-size:10px">${m.lieu ? m.lieu + ' · ' : ''}${m.plat ? 'plat' : 'attelé'}${m.etr ? ' · étranger' + (m.pays ? ' (' + m.pays + ')' : '') : ''}${dec}</span>`;
+    const html = `<div class="pp-card" id="drzres-${k}"${nb ? ` style="border-left-color:${col}"` : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${col};background:${nb ? 'var(--green-dim)' : 'var(--bg3)'}">${nb ? `JOUER · ${nb} pari${nb > 1 ? 's' : ''}` : 'PASSER'}</span></div>${dep}`
+      + lignes.join('') + `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">mises relevées ${tmas ? hhmm(tmas) : '–'} <button onclick="_drzresMaj('${k}',this)" style="${btnMaj}">↺ mises (les 3 paris)</button></div></div>`;
     cartes.push({ m, html, parti });
   });
   const hk = x => /^\d\d:\d\d$/.test(x.m.heure || '') ? x.m.heure : '99:99';
@@ -4676,13 +4682,14 @@ function _drzresRendu(kFocus) {
   tous.sort((a, b) => hk(a).localeCompare(hk(b)) || a.m.r - b.m.r || a.m.c - b.m.c || ['sp', 'cp', 'cg'].indexOf(a.t) - ['sp', 'cp', 'cg'].indexOf(b.t));
   const av = cartes.filter(x => !x.parti), pa = cartes.filter(x => x.parti), aJouer = tous.filter(x => !(auj && x.tD != null && x.tD <= now.getTime()));
   const body = av.map(x => x.html).join('') + (pa.length ? `<details id="drzres-parties" class="pp-reu"${ouverts.has('drzres-parties') ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">✓</span><span class="pp-reu-l">Courses déjà parties</span><span class="pp-reu-c">${pa.length} course${pa.length > 1 ? 's' : ''}</span><span style="margin-left:auto;font-size:12px;color:var(--gold-lite)">▾</span></summary>${pa.map(x => x.html).join('')}</details>` : '');
+  const grp = []; aJouer.forEach(x => { const g = grp.length && grp[grp.length - 1].m === x.m ? grp[grp.length - 1] : null; if (g) g.l.push(x); else grp.push({ m: x.m, tD: x.tD, l: [x] }); });
   const resume = aJouer.length
-    ? `<details id="drzres-ajouer" style="border-bottom:1px solid var(--border);background:var(--green-dim)"${premier || ouverts.has('drzres-ajouer') ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À JOUER (${aJouer.length} pari${aJouer.length > 1 ? 's' : ''}, courses à venir) · avec les mises du dernier relevé</summary><div style="padding:0 14px 8px">${aJouer.map(x => `<div style="font-size:12px;padding:2px 0"><b>R${x.m.r}C${x.m.c}</b> <span class="pp-q">${x.m.heure || ''}</span> · <span style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">${x.court}</span> ${x.j.txt}${x.t !== 'sp' && x.j.et ? ' ★' : ''} <span class="pp-q">· EV ${fmt2(x.j.ev)}</span>${x.j.st || ''}</div>`).join('')}</div></details>`
+    ? `<details id="drzres-ajouer" style="border-bottom:1px solid var(--border);background:var(--green-dim)"${premier || ouverts.has('drzres-ajouer') ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À JOUER (${aJouer.length} pari${aJouer.length > 1 ? 's' : ''}, courses à venir) · avec les mises du dernier relevé</summary><div style="padding:0 14px 8px">${grp.map(g => `<div style="padding:6px 0 2px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b>R${g.m.r}C${g.m.c}</b><span class="pp-q">${g.m.heure || ''}</span>${g.tD != null ? `<span class="drz-dep drzres-dep" data-t="${g.tD}" style="${_drzresDepStyle(g.tD)}">${_drzDepTxt(g.tD)}</span>` : ''}</div>` + g.l.map(x => `<div style="font-size:12px;padding:1px 0 1px 12px"><span style="font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">${x.court}</span> ${x.j.txt}${x.t !== 'sp' && x.j.et ? ' ★' : ''} <span class="pp-q">· EV ${fmt2(x.j.ev)}</span>${x.j.st || ''}</div>`).join('')).join('')}</div></details>`
     : `<div style="padding:9px 14px;border-bottom:1px solid var(--border);font-family:'Space Mono',monospace;font-size:9px;color:var(--text-dim)">Aucun pari à jouer pour l'instant dans les courses à venir</div>`;
   const nC = C.size, nJ = tous.length;
   const hdr = `<div class="dash-refresh"><span>📋 Résumé Dr Z · placé + couplé placé + couplé gagnant · ${nC} courses</span><span><input type="date" id="drzres-date" value="${E0.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){_drzDateForcee=this.value;drzresCharge=false;chargerDrzres(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:10px"> <button onclick="drzresCharge=false;chargerDrzres(true)" title="tout recharger (les 3 onglets)" style="${btn}">↺</button> <button class="drz-taille" onclick="_drzTaille()" title="taille du texte : 100 / 115 / 130 %" style="${btn}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
   const fb = (v, l) => `<button onclick="drzresFiltre='${v}';try{localStorage.setItem('drzresFiltre','${v}')}catch(e){};_drzresRendu()" style="${btn}${drzresFiltre === v ? ';color:var(--gold-lite);border-color:var(--gold-lite)' : ''}">${l}</button>`;
-  const barre = `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pp-q" style="font-size:9px">Afficher :</span>${fb('tout', 'toutes les courses')}${fb('jouer', 'seulement celles à jouer')}<button onclick="_drzresMajToutes(this)" style="${btn};margin-left:auto">↺ Actualiser les mises de toutes les courses</button></div>`;
+  const barre = `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pp-q" style="font-size:9px">Afficher :</span>${fb('tout', 'toutes les courses')}${fb('jouer', 'seulement celles à jouer')}<button onclick="_drzresMajToutes(this)" style="${btnMaj};margin-left:auto">↺ Actualiser les mises de toutes les courses</button></div>`;
   const info = `Le résumé reprend, <b>course par course</b>, ce que conseillent les 3 onglets : <b>Dr Z</b> (placé simple), <b>Dr Z CP</b> (couplé placé) et <b>Dr Z CG</b> (couplé gagnant). Mêmes règles, mêmes calculs, mêmes tendances (↗ / ↘, stable ✓, nouveau, instable) : rien n'est recalculé ici. `
     + `<b>↺ mises</b> relit d'un coup les mises, les partants et le Conseil pour les 3 paris de la course. Couplé placé : seuil choisi dans l'onglet Dr Z CP (actuellement ${fmt2(drzcpSeuil)} en attelé). `
     + `<b>non joué ici</b> = discipline ou pays exclu de cet onglet (voir ses règles) ; <b>rien à jouer</b> = aucune EV au-dessus du seuil ; <b>PASSER</b> = données manquantes ou course non jouable. `

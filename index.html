@@ -314,7 +314,7 @@ input[readonly]{opacity:.5;cursor:default}
 #btn-haut{position:fixed;right:14px;bottom:calc(var(--safe-bot) + 88px);z-index:60;display:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--gold-lite);background:var(--bg3);color:var(--gold-lite);font-size:18px;line-height:1;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer}
 #btn-haut.show{display:flex}
 /* onglets Dr Z : tout le contenu agrandi d'un bloc (texte et espacements ensemble → mise en page inchangée) ; réglable 100 / 115 / 130 % */
-#drz-content,#drzcp-content,#drzcg-content,#drzres-content,#drztr-content{zoom:var(--drz-zoom,1.15)}
+#drz-content,#drzcp-content,#drzcg-content,#drzres-content,#drztr-content,#mpl-content{zoom:var(--drz-zoom,1.15)}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.success{border-color:rgba(58,145,98,.5);color:#5fcd8a}
 #toast.error{border-color:rgba(140,58,58,.5);color:#e05c5c}
@@ -452,6 +452,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('drzcp')" id="tab-drzcp"><span class="nav-icon">🎯</span>Dr Z CP</button>
     <button class="nav-btn" onclick="goTo('drzcg')" id="tab-drzcg"><span class="nav-icon">🥇</span>Dr Z CG</button>
     <button class="nav-btn" onclick="goTo('drzres')" id="tab-drzres"><span class="nav-icon">📋</span>Résumé Dr Z</button>
+    <button class="nav-btn" onclick="goTo('mpl')" id="tab-mpl"><span class="nav-icon">📍</span>Placé FR</button>
     <button class="nav-toggle" id="nav-toggle" onclick="_navBascule()">▾ Autres onglets (24)</button>
     <button class="nav-btn nav-extra" onclick="_navReplier();goTo('drztr')" id="tab-drztr"><span class="nav-icon">🔺</span>Dr Z Trio</button>
     <button class="nav-btn nav-extra" onclick="_navReplier();goTo('marche')" id="tab-marche"><span class="nav-icon">📈</span>Marché cotes</button>
@@ -692,6 +693,18 @@ input[readonly]{opacity:.5;cursor:default}
           Dr Z<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Top 3 du Conseil (attelé + plat) · joué en placé si les mises du placé le sous-paient</small>
           <button class="btn full" onclick="drzCharge=false;chargerDrz(true)" style="margin-top:16px;font-size:11px">Charger Dr Z →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PLACÉ FR (modèle placé attelé France, 22/12/2026) -->
+    <div class="screen" id="screen-mpl">
+      <div id="mpl-content">
+        <div class="empty">
+          <div class="empty-icon">📍</div>
+          Placé FR<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Attelé France · le cheval que le public sous-estime pour la place (à tester)</small>
+          <button class="btn full" onclick="mplCharge=false;chargerMpl(true)" style="margin-top:16px;font-size:11px">Charger Placé FR →</button>
         </div>
       </div>
     </div>
@@ -1054,7 +1067,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ── Navigation ──
 // bouton « ⬆ » flottant (onglets Dr Z) : visible dès qu'on a descendu de plus de 400 px
-const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg', 'drzres', 'drztr'];
+const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg', 'drzres', 'drztr', 'mpl'];
 function _majBtnHaut() { const b = document.getElementById('btn-haut'); if (b) b.classList.toggle('show', _ECRANS_HAUT.includes(typeof currentScreen !== 'undefined' ? currentScreen : '') && window.scrollY > 400); }
 window.addEventListener('scroll', _majBtnHaut, { passive: true });
 function goTo(screen) {
@@ -1085,6 +1098,7 @@ function goTo(screen) {
   if (screen === 'drzcg') { chargerDrzcg(); }
   if (screen === 'drzres') { chargerDrzres(); }
   if (screen === 'drztr') { chargerDrztr(); }
+  if (screen === 'mpl') { chargerMpl(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -4882,6 +4896,192 @@ function _drzRendu(kFocus) {
   el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary>` + bandeau + `<div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>` + resume + toutes + (nav ? `<div class="pp-nav">${nav}</div>` : '') + (body || '<div class="empty"><div class="empty-icon">🎲</div>Aucune course d\'attelé ou de plat (France, Amérique du Sud) ce jour-là</div>');
   const c = kFocus && document.getElementById('drz-' + kFocus);
   if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); else if (c.scrollIntoView) c.scrollIntoView({ block: 'center' }); }
+  else window.scrollTo(0, y0);
+}
+
+// ── PLACÉ FR (22/12/2026) : le MODÈLE PLACÉ de l'attelé France (erreur_place_appli.py) — à tester ──
+// Chance d'être placé = régression logistique apprise sur les courses passées : le marché (chance de placé du Dr Z, part de la masse placé),
+// le Conseil (score brut centré dans la course, n°1 / n°2 / n°3) et les 34 variables du Conseil, qui portent les erreurs du public
+// (il surestime la régularité de la musique, sous-estime le chrono, le duo, les places récentes, la place au départ…). Normalisée à 3 placés par course.
+// EV = chance × rapport placé attendu (formule du PMU avec les mises du moment + ta mise de 2 €). Règle : ≥ 3 courses en carrière, 1,10 ≤ EV < 1,50.
+// Tests (mises FINALES ; chaque moitié jugée par un modèle appris sur l'autre) : EV ≥ 1,10 → +9,8 % puis +5,4 % (600 paris) ; EV ≥ 1,05 → +11 % puis +6,6 %.
+// Pas encore démontré en direct : à jouer petit (2 €), le plus près possible du départ. Coefficients : modele_place_attele_fr_appli.json (à côté d'index.html).
+const MPL_FICHIER = 'modele_place_attele_fr_appli.json', MPL_MIN = 1.10, MPL_MAX = 1.50;
+let mplCharge = false, mplEtat = null, _mplMod = null, _mplModErr = '';
+async function _mplModele() {
+  if (_mplMod) return _mplMod;
+  try {
+    const r = await fetch(MPL_FICHIER, { cache: 'no-store' });
+    if (!r.ok) { _mplModErr = `${MPL_FICHIER} introuvable sur le site (${r.status}) : mets-le sur GitHub, à côté d'index.html`; return null; }
+    const j = await r.json(), m = j && j.complet;
+    if (!m || !Array.isArray(m.colonnes) || m.colonnes.length !== m.coefs.length || m.colonnes.length !== m.moyennes.length) { _mplModErr = `${MPL_FICHIER} illisible`; return null; }
+    _mplMod = Object.assign({}, m, { periode: j.periode || '' });
+    return _mplMod;
+  } catch (e) { _mplModErr = `${MPL_FICHIER} illisible (${e.message})`; return null; }
+}
+// notes du Conseil AVEC les variables du modèle (?debug=1) ; frais = sans le cache partagé (bouton ↺)
+async function _mplGetNotes0(dateStr, r, c) {
+  try {
+    const x = await fetch(`${API_URL_PRIMARY}/notes_pmu?date=${dateStr}&reunion=${r}&course=${c}&debug=1`, { signal: AbortSignal.timeout(25000), cache: 'no-store' });
+    if (x.ok) { const j = await x.json(); if (j && Array.isArray(j.chevaux) && j.chevaux.length) return j; }
+  } catch (e) {}
+  return null;
+}
+function _mplGetNotes(dateStr, r, c) { return _drzDedup(`nd|${dateStr}|${r}|${c}`, () => _mplGetNotes0(dateStr, r, c), 20000); }
+// cs : chevaux du Conseil · dbg : {numéro: variables du Conseil} · pl, sp, rap : calcul Dr Z avec les mises du moment
+function _mplCalc(Mod, cs, nums, dbg, pl, sp, rap) {
+  const n = nums.length, byN = {}; cs.forEach(h => { byN[Number(h.numero)] = h; });
+  const raw = nums.map(x => Number(byN[x].score_brut));
+  const mu = raw.reduce((a, b) => a + b, 0) / n, sd = Math.sqrt(raw.reduce((a, b) => a + (b - mu) * (b - mu), 0) / Math.max(1, n - 1)) || 1;
+  const ord = nums.map((x, i) => i).sort((a, b) => (raw[b] - raw[a]) || (nums[a] - nums[b])), rg = new Array(n);
+  ord.forEach((i, r) => { rg[i] = r; });
+  const sps = sp.reduce((a, b) => a + b, 0) || 1, lg = p => { const q = Math.min(0.9999, Math.max(1e-4, p)); return Math.log(q / (1 - q)); };
+  const brut = nums.map((x, i) => {
+    const v = { m_ppl: lg(pl[i]), m_part_place: Math.log(sp[i] / sps), c_score: (raw[i] - mu) / sd, c_n1: rg[i] === 0 ? 1 : 0, c_n2: rg[i] === 1 ? 1 : 0, c_n3: rg[i] === 2 ? 1 : 0 };
+    const d = dbg[x] || {};
+    let s = Number(Mod.constante);
+    Mod.colonnes.forEach((c, j) => {
+      const u = c in v ? v[c] : c === 'nb_courses' ? byN[x].nb_courses : d[c];
+      const val = u == null || u === '' ? NaN : Number(u), e = Number(Mod.ecarts[j]) > 0 ? Number(Mod.ecarts[j]) : 1;
+      s += Number(Mod.coefs[j]) * (isFinite(val) ? (val - Number(Mod.moyennes[j])) / e : 0);      // variable absente = la moyenne (comme à l'apprentissage)
+    });
+    return 1 / (1 + Math.exp(-s));
+  });
+  const S = brut.reduce((a, b) => a + b, 0) || 1;
+  return nums.map((x, i) => { const P = Math.min(0.995, Math.max(1e-4, brut[i] * 3 / S)), r = rap[i] || {}; return { n: x, j: i, P, pm: pl[i], ev: P * (r.moy || 0), rap: r, rang: rg[i] + 1, nb: byN[x].nb_courses == null ? null : Number(byN[x].nb_courses) }; });
+}
+const _mplBon = h => h.nb != null && h.nb >= 3 && h.ev >= MPL_MIN && h.ev < MPL_MAX;
+async function chargerMpl(force) {
+  if (mplCharge && !force) return;
+  const inp = document.getElementById('mpl-date'), dSel = inp && inp.value;
+  const el = document.getElementById('mpl-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Placé FR…</span></div>';
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date(), pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear(), dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  try {
+    const Mod = await _mplModele();
+    if (!Mod) throw new Error(_mplModErr || 'modèle indisponible');
+    const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+    if (!resp.ok) throw new Error('Programme indisponible');
+    const prog = await resp.json();
+    const courses = (prog.courses || []).map(c => ({ ...c, d: _grilleDiscDepuisProgramme(c.disc) })).filter(c => c.d === 'attele' && !_pEtr(c.pays))
+      .map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, disc: 'attele', etr: false, pays: c.pays }));
+    const E = { dateStr, dateIso, courses, nts: {}, res: {}, mas: {}, tmas: {}, tprog: Date.now() };
+    let loaded = 0;
+    const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement Placé FR… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+    upd();
+    const charge = async co => {
+      const k = `${co.r}-${co.c}`, q = `date=${dateStr}&reunion=${co.r}&course=${co.c}`;
+      if (!E.nts[k]) { const j = await _mplGetNotes(dateStr, co.r, co.c); if (j) E.nts[k] = j; }
+      if (!E.res[k]) { const j = await _drzGetJ(`${API_URL_PRIMARY}/plat_plus?${q}`); if (j) E.res[k] = j; }
+      if (!E.mas[k]) { const j = await _drzGetMasses(dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }
+    };
+    for (let i = 0; i < courses.length; i += 2) await Promise.all(courses.slice(i, i + 2).map(async co => { await charge(co); loaded++; upd(); }));
+    const manq = courses.filter(co => !E.nts[`${co.r}-${co.c}`]);
+    for (let i = 0; i < manq.length; i++) { await new Promise(ok => setTimeout(ok, 1200)); await charge(manq[i]); }
+    await _drzSrvFenetre(E);
+    mplEtat = E; mplCharge = true;
+    _mplRendu();
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="mplCharge=false;chargerMpl(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
+  }
+}
+async function _mplMajProgramme() {
+  const E = mplEtat; if (!E || Date.now() - (E.tprog || 0) < 30000) return;
+  try {
+    const r = await fetch(`${API_URL_PRIMARY}/programme?date=${E.dateStr}`, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+    if (!r.ok) return;
+    const H = {}; ((await r.json()).courses || []).forEach(c => { H[`${c.r_num}-${c.c_num}`] = c.heure; });
+    E.courses.forEach(co => { const h = H[`${co.r}-${co.c}`]; if (h && /^\d\d:\d\d$/.test(h) && h !== co.heure) { co.heurePrevue = co.heurePrevue || co.heure; co.heure = h; } });
+    E.tprog = Date.now();
+  } catch (e) {}
+}
+async function _mplMaj(k, btn) {
+  const E = mplEtat; if (!E) return;
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  const [r, c] = k.split('-');
+  const [j, , nt] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _mplMajProgramme(), _mplGetNotes0(E.dateStr, r, c), _drzSrvMaj(E.dateStr, k, true)]);
+  if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); }
+  if (nt) { E.nts[k] = nt; (E.tnts = E.tnts || {})[k] = Date.now(); }
+  _mplRendu(k);
+}
+async function _mplMajToutes(btn) {
+  const E = mplEtat; if (!E) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Actualisation…'; }
+  await _mplMajProgramme();
+  for (let i = 0; i < E.courses.length; i += 4) {
+    await Promise.all(E.courses.slice(i, i + 4).map(async co => { const k = `${co.r}-${co.c}`, j = await _drzGetMasses(E.dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }));
+  }
+  await _drzSrvFenetre(E);
+  _mplRendu();
+}
+function _mplRendu(kFocus) {
+  const E = mplEtat, el = document.getElementById('mpl-content'), Mod = _mplMod; if (!E || !el || !Mod) return;
+  const c0 = kFocus && document.getElementById('mpl-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
+  const ouverts = new Set([...el.querySelectorAll('details[open]')].map(d => d.id).filter(Boolean)), premier = !el.querySelector('#mpl-ajouer');
+  const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
+  const btnMaj = "background:var(--gold-dim);border:1px solid var(--gold-lite);color:var(--gold-lite);border-radius:4px;padding:4px 10px;font-family:'Space Mono',monospace;font-size:10px;font-weight:700;cursor:pointer";
+  const fmt = x => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: 1 }), fmt2 = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pc = x => x < 0.01 ? '< 1 %' : Math.round(x * 100) + ' %', eur = x => Math.round(Number(x)).toLocaleString('fr-FR') + ' €';
+  const hhmm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const now = new Date(), auj = E.dateIso === now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  const P = DRZ_P.attele, jouer = [], cartes = [];
+  E.courses.forEach(co => {
+    const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k];
+    let tD = null, dep = '', parti = false;
+    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number); tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
+    const dec = co.heurePrevue && co.heurePrevue !== co.heure ? ` <span style="color:var(--gold-lite)">(décalée, prévue ${co.heurePrevue})</span>` : '';
+    const head = `<span class="pp-card-c">R${co.r}C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${co.lieu || ''}${dep}${dec}</span>`;
+    const recharger = `<a href="#" onclick="event.preventDefault();_mplMaj('${k}',null)" style="color:var(--gold-lite)">recharger</a>`;
+    const passer = msg => cartes.push({ co, parti, html: `<div class="pp-card" id="mpl-${k}"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">PASSER</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${msg}</div></div>` });
+    if (!nt || !nt.chevaux) return passer(`Conseil indisponible (l'API n'a pas répondu) · ${recharger}`);
+    const cs = nt.chevaux.filter(h => h.numero != null);
+    if (cs.length < 8 || cs.length > 20) return passer(cs.length < 8 ? 'moins de 8 partants (3 places non payées)' : 'plus de 20 partants (hors du champ testé)');
+    if (!cs.every(h => h.score_brut != null)) return passer(`score brut du Conseil absent · ${recharger}`);
+    const dbg = {}; (nt.debug_features || []).forEach(f => { if (f && f.numero != null) dbg[Number(f.numero)] = f; });
+    if (!cs.every(h => dbg[Number(h.numero)])) return passer(`variables du Conseil absentes (mets à jour api.py : ?debug=1) · ${recharger}`);
+    if (!cs.every(h => h.nb_courses != null)) return passer(`nombre de courses absent (mets à jour api.py du 22/12) · ${recharger}`);
+    if (!M) return passer('mises des masses indisponibles (paris pas encore ouverts ?) · ' + recharger);
+    if (!(Number(M.tot_g) > 0 && Number(M.tot_p) > 0)) return passer('masses vides (paris pas encore ouverts ?) · ' + recharger);
+    const nums = cs.map(h => Number(h.numero)), ch = n => ((data && data.chevaux) || []).find(x => Number(x.numero) === n) || {};
+    const cotes = nums.map(n => Number(ch(n).cote) || Number((cs.find(h => Number(h.numero) === n) || {}).cote) || 0);
+    const calc = Mx => { const m = _drzMises(nums, cotes, Mx), r = _drzCalc(m.sg, m.sp, Number(Mx.tot_p), P.trj, P.a); return { m, H: _mplCalc(Mod, cs, nums, dbg, r.pl, m.sp, r.rap) }; };
+    const { m: mm, H } = calc(M);
+    const evalM = Mx => { if (!(Number(Mx.tot_g) > 0 && Number(Mx.tot_p) > 0)) return {}; const o = {}; calc(Mx).H.forEach(h => { o['#' + h.n] = [h.ev, _mplBon(h)]; }); return o; };
+    const tr = _drzTrace(E, k, evalM), ok = [], lignes = [];
+    H.slice().sort((a, b) => b.ev - a.ev).forEach((h, i) => {
+      const c = cs.find(x => Number(x.numero) === h.n) || {}, bon = _mplBon(h); tr.note('#' + h.n, h.ev, bon);
+      if (i >= 4 && !bon) return;                       // les 4 meilleures EV de la course (et tout cheval à jouer)
+      const why = h.nb == null || h.nb < 3 ? `${h.nb || 0} course${h.nb > 1 ? 's' : ''} en carrière (il en faut 3)` : h.ev >= MPL_MAX ? `EV ≥ ${fmt2(MPL_MAX)} : écarté (le modèle s'y trompe le plus souvent)` : h.ev >= MPL_MIN ? 'dans la règle' : `EV < ${fmt2(MPL_MIN)}`;
+      const rp = h.rap || {}, rTxt = rp.moy != null ? `rapport placé ≈ ${fmt2(rp.moy)}${rp.lo != null && rp.hi > rp.lo ? ` (${fmt(rp.lo)} à ${fmt(rp.hi)})` : ''}` : '';
+      if (bon) { ok.push(h.n); jouer.push({ k, tD, heure: co.heure, tag: `R${co.r}C${co.c}`, txt: `#${h.n} ${c.nom || ''}`, ev: h.ev, P: h.P, rTxt, fl: tr.fleche('#' + h.n, h.ev), st: tr.etat('#' + h.n, bon) }); }
+      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="width:14px;color:${bon ? 'var(--green)' : '#d46a6a'}">${bon ? '✓' : '✗'}</span><span style="flex:1"><b>#${h.n}</b> ${c.nom || ''} <span class="pp-q">(${h.rang}${h.rang > 1 ? 'e' : 'er'} du Conseil)</span></span><b style="font-family:'Space Mono',monospace;font-size:10px">EV ${fmt2(h.ev)}</b>${tr.fleche('#' + h.n, h.ev)}${bon ? tr.etat('#' + h.n, bon) : ''}</div>`
+        + `<div class="pp-q" style="padding-left:22px;font-size:9px">placé ${pc(h.P)} selon le modèle (marché ${pc(h.pm)}) · ${rTxt} · ${why}</div></div>`);
+    });
+    const jo = ok.length > 0, col = jo ? 'var(--green)' : 'var(--text-dim)', maj = M.maj ? hhmm(M.maj) : (E.tmas[k] ? hhmm(E.tmas[k]) : '–');
+    const infoM = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">masses internet : gagnant ${eur(M.tot_g)} · placé ${eur(M.tot_p)} · mises connues ${mm.nConnu}/${nums.length} · relevé ${maj}${E.tnts && E.tnts[k] ? ' · Conseil relu ' + hhmm(E.tnts[k]) : ''} <button onclick="_mplMaj('${k}',this)" style="${btnMaj}">↺ mises</button></div>`;
+    cartes.push({ co, parti, html: `<div class="pp-card" id="mpl-${k}"${jo ? ` style="border-left-color:${col}"` : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;padding:2px 7px;border-radius:4px;color:${col};background:${jo ? 'var(--green-dim)' : 'var(--bg3)'}">${jo ? 'JOUER · PLACÉ ' + ok.map(n => '#' + n).join(' ') : 'PASSER'}</span></div>`
+      + `<div style="padding:4px 0;border-top:1px solid var(--border)">${lignes.join('')}</div>${infoM}</div>` });
+  });
+  const hk = x => /^\d\d:\d\d$/.test(x.co ? x.co.heure || '' : x.heure || '') ? (x.co ? x.co.heure : x.heure) : '99:99';
+  cartes.sort((a, b) => hk(a).localeCompare(hk(b)) || a.co.r - b.co.r || a.co.c - b.co.c);
+  jouer.sort((a, b) => hk(a).localeCompare(hk(b)));
+  const av = cartes.filter(x => !x.parti), pa = cartes.filter(x => x.parti), aJ = jouer.filter(x => !(auj && x.tD != null && x.tD <= now.getTime()));
+  const body = av.map(x => x.html).join('') + (pa.length ? `<details id="mpl-parties" class="pp-reu"${ouverts.has('mpl-parties') ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">✓</span><span class="pp-reu-l">Courses déjà parties</span><span class="pp-reu-c">${pa.length} course${pa.length > 1 ? 's' : ''}</span></summary>${pa.map(x => x.html).join('')}</details>` : '');
+  const resume = aJ.length
+    ? `<details id="mpl-ajouer" style="border-bottom:1px solid var(--border);background:var(--green-dim)"${premier || ouverts.has('mpl-ajouer') ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À JOUER EN PLACÉ SIMPLE (${aJ.length}) · avec les mises du dernier relevé</summary><div style="padding:0 14px 8px">${aJ.map(f => `<div style="font-size:11px;padding:3px 0"><span class="pp-q">${f.tag} ${f.heure || ''}</span> · <b>${f.txt}</b> · <b style="font-family:'Space Mono',monospace;font-size:10px">EV ${fmt2(f.ev)}</b>${f.fl || ''} · placé ${pc(f.P)}${f.rTxt ? ' · ' + f.rTxt : ''}${f.st || ''}</div>`).join('')}</div></details>`
+    : `<div style="padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-mid)">Aucun cheval dans la règle avec les mises actuelles : <b>on ne joue pas</b> (à revoir juste avant chaque départ).</div>`;
+  const hdr = `<div class="dash-refresh"><span>📍 Placé FR · modèle placé attelé France · ${E.courses.length} courses</span><span><input type="date" id="mpl-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){mplCharge=false;chargerMpl(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:9px"> <button class="drz-taille" onclick="_drzTaille()" style="${btn}">Aa ${Math.round(drzZoom * 100)} %</button> <button onclick="mplCharge=false;chargerMpl(true)" style="${btn}">↺</button></span></div>`;
+  const barre = `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button onclick="_mplMajToutes(this)" style="${btnMaj};margin-left:auto">↺ Actualiser les mises de toutes les courses</button></div>`;
+  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">⚠️ <b>À tester avec de petites mises (2 €), pas un système gagnant démontré.</b> Le modèle ne vaut que <b>près du départ</b> (mises du moment) : le matin, il perd.</div>`;
+  const info = `<b>Idée</b> : repérer le cheval que le public sous-estime pour la PLACE. Le modèle part du marché (chance de placé tirée des masses, comme le Dr Z) et le corrige avec le Conseil et les variables où le public se trompe le plus souvent : il <b>surestime</b> la régularité de la musique et <b>sous-estime</b> le chrono, le duo cheval-driver, les places récentes et la place au départ.<br><br>`
+    + `<b>Calcul</b> : chance d'être placé du modèle (3 placés par course) × rapport placé attendu (formule du PMU avec les mises du moment et ta mise de 2 €) = <b>EV</b>. EV 1,15 = 1,15 € rendu en moyenne pour 1 € misé.<br><br>`
+    + `<b>Règle</b> : attelé France, 8 à 20 partants, cheval avec <b>au moins 3 courses</b> en carrière, <b>EV entre ${fmt2(MPL_MIN)} et ${fmt2(MPL_MAX)}</b> (au-dessus, le modèle se trompe le plus souvent).<br><br>`
+    + `<b>Tests</b> (mises finales, chaque moitié jugée par un modèle appris sur l'autre, ${Mod.periode || ''}) : EV ≥ 1,10 → +9,8 % puis +5,4 % (600 paris, ≈ 2 par jour) ; EV ≥ 1,05 → +11 % puis +6,6 %. Aux rapports définitifs ; en jouant à 1 min du départ, compter quelques points de moins. Mesuré en direct par analyse_releves.py.`;
+  el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary>` + bandeau + `<div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>`
+    + resume + barre + (body || `<div class="empty"><div class="empty-icon">📍</div>Aucune course d'attelé France ce jour-là</div>`);
+  const c = kFocus && document.getElementById('mpl-' + kFocus);
+  if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); }
   else window.scrollTo(0, y0);
 }
 

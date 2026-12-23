@@ -5174,9 +5174,9 @@ function _pspRendu(kFocus) {
     const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k];
     let tD = null, dep = '', parti = false;
     if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number); tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
-    const head = `<span class="pp-card-c">R${co.r}C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${co.lieu || ''}${dep}</span>`;
+    const head = `<span class="pp-card-c">R${co.r}C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px;font-variant-numeric:tabular-nums">${co.lieu || ''}${dep}</span>`;
     const recharger = `<a href="#" onclick="event.preventDefault();_pspMaj('${k}',null)" style="color:var(--gold-lite)">recharger</a>`;
-    const passer = msg => cartes.push({ co, parti, html: `<div class="pp-card" id="psp-${k}"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">—</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${msg}</div></div>` });
+    const passer = msg => cartes.push({ co, parti, html: `<div class="pp-card" id="psp-${k}"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px;font-size:10px">${msg}</div></div>` });
     if (!nt || !nt.chevaux) return passer(`Conseil indisponible · ${recharger}`);
     const cs = nt.chevaux.filter(h => h.numero != null);
     if (cs.length < 8 || cs.length > 20) return passer(cs.length < 8 ? 'moins de 8 partants (3 places non payées)' : 'plus de 20 partants');
@@ -5205,11 +5205,12 @@ function _pspRendu(kFocus) {
       if (mk) { marq.push(mk + ' #' + h.n); rep.push({ k, tD, heure: co.heure, tag: `R${co.r}C${co.c}`, mk, txt: `#${h.n} ${c.nom || ''}`, pl: h.pl, rTxt, rc: rC[h.n], re: rE[h.n] }); }
       const col = mk === '★★' ? 'var(--gold-lite)' : mk ? 'var(--gold)' : 'var(--text-dim)';
       lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="min-width:22px;color:${col};font-family:'Space Mono',monospace;font-size:9px">${mk || ''}</span><span style="flex:1"><b>#${h.n}</b> ${c.nom || ''}</span><span class="pp-q" style="font-size:10px">Conseil <b>${rg(rC[h.n])}</b> · ELO <b>${rg(rE[h.n])}</b></span></div>`
-        + `<div class="pp-q" style="padding-left:30px;font-size:9px">placé ${pc(h.pl)} selon le marché · ${rTxt} · EV marché ${fmt2(h.ev)}${tr.fleche('#' + h.n, h.ev)}${vE[h.n] != null ? ` · valeur ELO ${_ppV(vE[h.n])}` : ''}</div></div>`);
+        + `<div class="pp-q" style="padding-left:30px;font-size:9px">placé ${pc(h.pl)} selon le marché · ${rTxt} · <span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${h.ev >= 1 ? 'var(--green)' : 'var(--text-mid)'}">EV ${fmt2(h.ev)}</span>${tr.fleche('#' + h.n, h.ev)}${vE[h.n] != null ? ` · valeur ELO ${_ppV(vE[h.n])}` : ''}</div></div>`);
     });
     const maj = M.maj ? hhmm(M.maj) : (E.tmas[k] ? hhmm(E.tmas[k]) : '–');
     const infoM = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">masses internet : gagnant ${eur(M.tot_g)} · placé ${eur(M.tot_p)} · mises connues ${mm.nConnu}/${nums.length} · relevé ${maj}${Object.keys(rE).length ? '' : ' · valeurs ELO indisponibles'} <button onclick="_pspMaj('${k}',this)" style="${btnMaj}">↺ mises</button></div>`;
-    cartes.push({ co, parti, html: `<div class="pp-card" id="psp-${k}"><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;color:var(--gold)">${marq.join(' · ')}</span></div>`
+    cartes.push({ co, parti, html: `<div class="pp-card" id="psp-${k}"><div class="pp-card-top">${head}</div>`
+      + (marq.length ? `<div style="text-align:right;font-family:'Space Mono',monospace;font-size:9px;color:var(--gold);line-height:1.5;padding:2px 0 4px">${marq.join(' · ')}</div>` : '')   // sur sa ligne : ne bouge plus avec le compte à rebours
       + `<div style="padding:4px 0;border-top:1px solid var(--border)">${lignes.join('')}</div>${infoM}</div>` });
   });
   const hk = x => /^\d\d:\d\d$/.test(x.co ? x.co.heure || '' : x.heure || '') ? (x.co ? x.co.heure : x.heure) : '99:99';

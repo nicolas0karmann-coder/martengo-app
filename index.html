@@ -314,7 +314,7 @@ input[readonly]{opacity:.5;cursor:default}
 #btn-haut{position:fixed;right:14px;bottom:calc(var(--safe-bot) + 88px);z-index:60;display:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--gold-lite);background:var(--bg3);color:var(--gold-lite);font-size:18px;line-height:1;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer}
 #btn-haut.show{display:flex}
 /* onglets Dr Z : tout le contenu agrandi d'un bloc (texte et espacements ensemble → mise en page inchangée) ; réglable 100 / 115 / 130 % */
-#drz-content,#drzcp-content,#drzcg-content,#drzres-content,#drztr-content,#mpl-content{zoom:var(--drz-zoom,1.15)}
+#drz-content,#drzcp-content,#drzcg-content,#drzres-content,#drztr-content,#mpl-content,#psp-content{zoom:var(--drz-zoom,1.15)}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.success{border-color:rgba(58,145,98,.5);color:#5fcd8a}
 #toast.error{border-color:rgba(140,58,58,.5);color:#e05c5c}
@@ -453,6 +453,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('drzcg')" id="tab-drzcg"><span class="nav-icon">🥇</span>Dr Z CG</button>
     <button class="nav-btn" onclick="goTo('drzres')" id="tab-drzres"><span class="nav-icon">📋</span>Résumé Dr Z</button>
     <button class="nav-btn" onclick="goTo('mpl')" id="tab-mpl"><span class="nav-icon">📍</span>Placé FR</button>
+    <button class="nav-btn" onclick="goTo('psp')" id="tab-psp"><span class="nav-icon">🏇</span>Plat SP FR</button>
     <button class="nav-toggle" id="nav-toggle" onclick="_navBascule()">▾ Autres onglets (24)</button>
     <button class="nav-btn nav-extra" onclick="_navReplier();goTo('drztr')" id="tab-drztr"><span class="nav-icon">🔺</span>Dr Z Trio</button>
     <button class="nav-btn nav-extra" onclick="_navReplier();goTo('marche')" id="tab-marche"><span class="nav-icon">📈</span>Marché cotes</button>
@@ -705,6 +706,18 @@ input[readonly]{opacity:.5;cursor:default}
           Placé FR<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Attelé France · le cheval que le public sous-estime pour la place (à tester)</small>
           <button class="btn full" onclick="mplCharge=false;chargerMpl(true)" style="margin-top:16px;font-size:11px">Charger Placé FR →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PLAT SP FR (observation, 23/12/2026) -->
+    <div class="screen" id="screen-psp">
+      <div id="psp-content">
+        <div class="empty">
+          <div class="empty-icon">🏇</div>
+          Plat SP FR<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Plat France · marché, Conseil et ELO côte à côte (observation)</small>
+          <button class="btn full" onclick="pspCharge=false;chargerPsp(true)" style="margin-top:16px;font-size:11px">Charger Plat SP FR →</button>
         </div>
       </div>
     </div>
@@ -1067,7 +1080,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ── Navigation ──
 // bouton « ⬆ » flottant (onglets Dr Z) : visible dès qu'on a descendu de plus de 400 px
-const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg', 'drzres', 'drztr', 'mpl'];
+const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg', 'drzres', 'drztr', 'mpl', 'psp'];
 function _majBtnHaut() { const b = document.getElementById('btn-haut'); if (b) b.classList.toggle('show', _ECRANS_HAUT.includes(typeof currentScreen !== 'undefined' ? currentScreen : '') && window.scrollY > 400); }
 window.addEventListener('scroll', _majBtnHaut, { passive: true });
 function goTo(screen) {
@@ -1099,6 +1112,7 @@ function goTo(screen) {
   if (screen === 'drzres') { chargerDrzres(); }
   if (screen === 'drztr') { chargerDrztr(); }
   if (screen === 'mpl') { chargerMpl(); }
+  if (screen === 'psp') { chargerPsp(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -5086,6 +5100,133 @@ function _mplRendu(kFocus) {
   el.innerHTML = hdr + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Règles et légende</summary>` + bandeau + `<div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>`
     + resume + barre + (body || `<div class="empty"><div class="empty-icon">📍</div>Aucune course d'attelé France ce jour-là</div>`);
   const c = kFocus && document.getElementById('mpl-' + kFocus);
+  if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); }
+  else window.scrollTo(0, y0);
+}
+
+// ── PLAT SP FR (23/12/2026) : OBSERVATION — plat France, simple placé : le marché, le Conseil et l'ELO côte à côte, AUCUN conseil de jeu ──
+// Nos tests (2 014 courses, mars → octobre 2026) : ni le Conseil plat, ni l'ELO, ni le modèle complet ne prédisent le placé mieux que le marché.
+// Les repères ★ (cheval que le Conseil et/ou l'ELO classent dans leur top 3 alors que le public le laisse à un rapport placé ≥ 2) ne sont PAS des paris :
+// analyse_releves.py les mesure sur le papier (partie « Plat SP FR (observation) ») pour voir si un avantage apparaît avec le temps.
+const PSP_RAP = 2.0, PSP_TOP = 3;
+let pspCharge = false, pspEtat = null;
+async function chargerPsp(force) {
+  if (pspCharge && !force) return;
+  const inp = document.getElementById('psp-date'), dSel = inp && inp.value;
+  const el = document.getElementById('psp-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Plat SP FR…</span></div>';
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date(), pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear(), dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  try {
+    const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+    if (!resp.ok) throw new Error('Programme indisponible');
+    const prog = await resp.json();
+    const courses = (prog.courses || []).filter(c => c.disc === 'PLAT' && !_pEtr(c.pays))
+      .map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, pays: String(c.pays || '').toUpperCase() }));
+    const E = { dateStr, dateIso, courses, nts: {}, res: {}, mas: {}, tmas: {}, tprog: Date.now() };
+    let loaded = 0;
+    const upd = () => { const pct = courses.length ? Math.round(loaded / courses.length * 100) : 100; el.innerHTML = `<div class="dash-progress">Chargement Plat SP FR… ${loaded}/${courses.length} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+    upd();
+    await chargerValeursPP();
+    const charge = async co => {
+      const k = `${co.r}-${co.c}`, q = `date=${dateStr}&reunion=${co.r}&course=${co.c}`;
+      if (!E.nts[k]) { const j = await _drzGetJ(`${API_URL_PRIMARY}/notes_pmu?${q}`); if (j && j.chevaux) E.nts[k] = j; }
+      if (!E.res[k]) { const j = await _drzGetJ(`${API_URL_PRIMARY}/plat_plus?${q}`); if (j) E.res[k] = j; }
+      if (!E.mas[k]) { const j = await _drzGetMasses(dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }
+    };
+    for (let i = 0; i < courses.length; i += 2) await Promise.all(courses.slice(i, i + 2).map(async co => { await charge(co); loaded++; upd(); }));
+    await _drzSrvFenetre(E);
+    pspEtat = E; pspCharge = true;
+    _pspRendu();
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="pspCharge=false;chargerPsp(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
+  }
+}
+async function _pspMaj(k, btn) {
+  const E = pspEtat; if (!E) return;
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  const [r, c] = k.split('-');
+  const [j] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _drzSrvMaj(E.dateStr, k, true)]);
+  if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); }
+  _pspRendu(k);
+}
+async function _pspMajToutes(btn) {
+  const E = pspEtat; if (!E) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Actualisation…'; }
+  for (let i = 0; i < E.courses.length; i += 4) {
+    await Promise.all(E.courses.slice(i, i + 4).map(async co => { const k = `${co.r}-${co.c}`, j = await _drzGetMasses(E.dateStr, co.r, co.c); if (j) { E.mas[k] = j; E.tmas[k] = Date.now(); } }));
+  }
+  await _drzSrvFenetre(E);
+  _pspRendu();
+}
+function _pspRendu(kFocus) {
+  const E = pspEtat, el = document.getElementById('psp-content'); if (!E || !el) return;
+  const c0 = kFocus && document.getElementById('psp-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
+  const ouverts = new Set([...el.querySelectorAll('details[open]')].map(d => d.id).filter(Boolean));
+  const btn = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
+  const btnMaj = "background:var(--gold-dim);border:1px solid var(--gold-lite);color:var(--gold-lite);border-radius:4px;padding:4px 10px;font-family:'Space Mono',monospace;font-size:10px;font-weight:700;cursor:pointer";
+  const fmt = x => Number(x).toLocaleString('fr-FR', { maximumFractionDigits: 1 }), fmt2 = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pc = x => x < 0.01 ? '< 1 %' : Math.round(x * 100) + ' %', eur = x => Math.round(Number(x)).toLocaleString('fr-FR') + ' €', rg = r => r ? `${r}${r > 1 ? 'e' : 'er'}` : '–';
+  const hhmm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const now = new Date(), auj = E.dateIso === now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  const P = DRZ_P.galop, rep = [], cartes = [];
+  E.courses.forEach(co => {
+    const k = `${co.r}-${co.c}`, nt = E.nts[k], data = E.res[k], M = E.mas[k];
+    let tD = null, dep = '', parti = false;
+    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number); tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
+    const head = `<span class="pp-card-c">R${co.r}C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px">${co.lieu || ''}${dep}</span>`;
+    const recharger = `<a href="#" onclick="event.preventDefault();_pspMaj('${k}',null)" style="color:var(--gold-lite)">recharger</a>`;
+    const passer = msg => cartes.push({ co, parti, html: `<div class="pp-card" id="psp-${k}"><div class="pp-card-top">${head}<span style="margin-left:auto;font-size:10px;color:var(--text-dim)">—</span></div><div class="pp-q" style="margin-top:6px;font-size:10px">${msg}</div></div>` });
+    if (!nt || !nt.chevaux) return passer(`Conseil indisponible · ${recharger}`);
+    const cs = nt.chevaux.filter(h => h.numero != null);
+    if (cs.length < 8 || cs.length > 20) return passer(cs.length < 8 ? 'moins de 8 partants (3 places non payées)' : 'plus de 20 partants');
+    if (!M || !(Number(M.tot_g) > 0 && Number(M.tot_p) > 0)) return passer('masses indisponibles (paris pas encore ouverts ?) · ' + recharger);
+    const nums = cs.map(h => Number(h.numero)), byN = {}; cs.forEach(h => { byN[Number(h.numero)] = h; });
+    const ch = n => ((data && data.chevaux) || []).find(x => Number(x.numero) === n) || {};
+    const cotes = nums.map(n => Number(ch(n).cote) || Number(byN[n].cote) || 0);
+    // rang du Conseil (score brut, sinon note) et rang de la valeur ELO (onglet ELO PLAT)
+    const brut = cs.every(h => h.score_brut != null);
+    const rC = {}; cs.slice().sort((a, b) => brut ? b.score_brut - a.score_brut : ((b.note_pmu - a.note_pmu) || ((b.proba_pmu || 0) - (a.proba_pmu || 0)))).forEach((h, i) => { rC[Number(h.numero)] = i + 1; });
+    const rE = {}, vE = {};
+    if (data && data.chevaux && PP_VAL && PP_VAL.chevaux) {
+      data._dateRef = E.dateIso; const ev = platPlusEvaluer(data); _ppAttacherValeurs(ev, data);
+      ev.filter(e => e.val).sort((a, b) => b.val.v - a.val.v || a.numero - b.numero).forEach((e, i) => { rE[Number(e.numero)] = i + 1; vE[Number(e.numero)] = e.val.v; });
+    }
+    const calc = Mx => { const m = _drzMises(nums, cotes, Mx), r = _drzCalc(m.sg, m.sp, Number(Mx.tot_p), P.trj, P.a); return { m, r }; };
+    const { m: mm, r: rr } = calc(M);
+    const marque = (n, rap) => { const c = rC[n] <= PSP_TOP && rap >= PSP_RAP, e = rE[n] != null && rE[n] <= PSP_TOP && rap >= PSP_RAP; return c && e ? '★★' : c ? '★C' : e ? '★E' : ''; };
+    const evalM = Mx => { if (!(Number(Mx.tot_g) > 0 && Number(Mx.tot_p) > 0)) return {}; const { r } = calc(Mx), o = {}; nums.forEach((n, i) => { o['#' + n] = [r.pl[i] * (r.rap[i].moy || 0), !!marque(n, r.rap[i].moy || 0)]; }); return o; };
+    const tr = _drzTrace(E, k, evalM), lignes = [], marq = [];
+    const H = nums.map((n, i) => ({ n, pl: rr.pl[i], rap: rr.rap[i] || {}, ev: rr.pl[i] * ((rr.rap[i] || {}).moy || 0) })).sort((a, b) => b.pl - a.pl);
+    H.forEach((h, i) => {
+      const c = byN[h.n] || {}, mk = marque(h.n, h.rap.moy || 0); tr.note('#' + h.n, h.ev, !!mk);
+      if (i >= 6 && !mk) return;                          // les 6 premiers du marché, et tout cheval marqué
+      const rTxt = h.rap.moy != null ? `rapport placé ≈ ${fmt2(h.rap.moy)}${h.rap.lo != null && h.rap.hi > h.rap.lo ? ` (${fmt(h.rap.lo)} à ${fmt(h.rap.hi)})` : ''}` : '';
+      if (mk) { marq.push(mk + ' #' + h.n); rep.push({ k, tD, heure: co.heure, tag: `R${co.r}C${co.c}`, mk, txt: `#${h.n} ${c.nom || ''}`, pl: h.pl, rTxt, rc: rC[h.n], re: rE[h.n] }); }
+      const col = mk === '★★' ? 'var(--gold-lite)' : mk ? 'var(--gold)' : 'var(--text-dim)';
+      lignes.push(`<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="min-width:22px;color:${col};font-family:'Space Mono',monospace;font-size:9px">${mk || ''}</span><span style="flex:1"><b>#${h.n}</b> ${c.nom || ''}</span><span class="pp-q" style="font-size:10px">Conseil <b>${rg(rC[h.n])}</b> · ELO <b>${rg(rE[h.n])}</b></span></div>`
+        + `<div class="pp-q" style="padding-left:30px;font-size:9px">placé ${pc(h.pl)} selon le marché · ${rTxt} · EV marché ${fmt2(h.ev)}${tr.fleche('#' + h.n, h.ev)}${vE[h.n] != null ? ` · valeur ELO ${_ppV(vE[h.n])}` : ''}</div></div>`);
+    });
+    const maj = M.maj ? hhmm(M.maj) : (E.tmas[k] ? hhmm(E.tmas[k]) : '–');
+    const infoM = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">masses internet : gagnant ${eur(M.tot_g)} · placé ${eur(M.tot_p)} · mises connues ${mm.nConnu}/${nums.length} · relevé ${maj}${Object.keys(rE).length ? '' : ' · valeurs ELO indisponibles'} <button onclick="_pspMaj('${k}',this)" style="${btnMaj}">↺ mises</button></div>`;
+    cartes.push({ co, parti, html: `<div class="pp-card" id="psp-${k}"><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:9px;color:var(--gold)">${marq.join(' · ')}</span></div>`
+      + `<div style="padding:4px 0;border-top:1px solid var(--border)">${lignes.join('')}</div>${infoM}</div>` });
+  });
+  const hk = x => /^\d\d:\d\d$/.test(x.co ? x.co.heure || '' : x.heure || '') ? (x.co ? x.co.heure : x.heure) : '99:99';
+  cartes.sort((a, b) => hk(a).localeCompare(hk(b)) || a.co.r - b.co.r || a.co.c - b.co.c); rep.sort((a, b) => hk(a).localeCompare(hk(b)));
+  const av = cartes.filter(x => !x.parti), pa = cartes.filter(x => x.parti), aV = rep.filter(x => !(auj && x.tD != null && x.tD <= now.getTime()));
+  const body = av.map(x => x.html).join('') + (pa.length ? `<details id="psp-parties" class="pp-reu"${ouverts.has('psp-parties') ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">✓</span><span class="pp-reu-l">Courses déjà parties</span><span class="pp-reu-c">${pa.length} course${pa.length > 1 ? 's' : ''}</span></summary>${pa.map(x => x.html).join('')}</details>` : '');
+  const resume = `<details id="psp-reperes" style="border-bottom:1px solid var(--border);background:var(--bg2)"${ouverts.has('psp-reperes') ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--gold)">REPÈRES ★ À VENIR (${aV.length}) · observation, pas des paris</summary><div style="padding:0 14px 8px">`
+    + (aV.length ? aV.map(f => `<div style="font-size:11px;padding:3px 0"><span class="pp-q">${f.tag} ${f.heure || ''}</span> · <b style="color:var(--gold)">${f.mk}</b> · <b>${f.txt}</b> · Conseil ${rg(f.rc)} · ELO ${rg(f.re)} · placé ${pc(f.pl)} selon le marché${f.rTxt ? ' · ' + f.rTxt : ''}</div>`).join('') : '<div class="pp-q" style="font-size:10px">aucun pour l\'instant</div>') + `</div></details>`;
+  const hdr = `<div class="dash-refresh"><span>🏇 Plat SP FR · observation · ${E.courses.length} courses</span><span><input type="date" id="psp-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){pspCharge=false;chargerPsp(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:2px 4px;font-size:9px"> <button class="drz-taille" onclick="_drzTaille()" style="${btn}">Aa ${Math.round(drzZoom * 100)} %</button> <button onclick="pspCharge=false;chargerPsp(true)" style="${btn}">↺</button></span></div>`;
+  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">👁️ <b>Onglet d'observation : rien n'est conseillé ici.</b> En plat, nos tests n'ont trouvé aucun avantage sur le marché (ni le Conseil, ni l'ELO). Les ★ sont mesurés sur le papier par analyse_releves.py.</div>`;
+  const info = `<b>Ce qu'on voit</b> : pour chaque course de plat en France (8 à 20 partants), les 6 premiers selon le marché, avec leur <b>rang au Conseil</b>, leur <b>rang ELO</b> (la valeur de l'onglet ELO PLAT), la <b>chance d'être placé selon le marché</b> (méthode Dr Z, mises du moment) et le <b>rapport placé attendu</b>. EV marché = chance × rapport (le plus souvent un peu sous 1 : c'est la part prélevée par le PMU).<br><br>`
+    + `<b>Repères</b> : <b>★C</b> = dans le top ${PSP_TOP} du Conseil mais à un rapport placé d'au moins ${fmt2(PSP_RAP)} (le public le délaisse) · <b>★E</b> = pareil avec le top ${PSP_TOP} de l'ELO · <b>★★</b> = les deux. C'est l'idée « le cheval que nos classements aiment et que le public néglige ».<br><br>`
+    + `<b>Pourquoi pas de « JOUER »</b> : sur 2 014 courses de plat (mars → octobre 2026), la chance de placé du marché n'est pas améliorée par le Conseil (−1,4 pour 1 000 courses) ni par l'ELO (+0,3), et le modèle complet fait moins bien que le marché. analyse_releves.py dira, avec le temps, si les ★ gagnent quand même sur le papier.`;
+  el.innerHTML = hdr + bandeau + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Ce que montre l'onglet</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.7">${info}</div></details>`
+    + resume + `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex"><button onclick="_pspMajToutes(this)" style="${btnMaj};margin-left:auto">↺ Actualiser les mises de toutes les courses</button></div>`
+    + (body || `<div class="empty"><div class="empty-icon">🏇</div>Aucune course de plat en France ce jour-là</div>`);
+  const c = kFocus && document.getElementById('psp-' + kFocus);
   if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); }
   else window.scrollTo(0, y0);
 }

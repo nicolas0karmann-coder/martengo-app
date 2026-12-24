@@ -5309,7 +5309,7 @@ function mdzConstruire(inp, Mod) {
     Object.keys(o || {}).forEach(key => { const nn = key.split('-').map(Number), v = Number(o[key]); if (!(v > 0) || nn.length !== k) return; mn = Math.min(mn, v); if (nn.every(u => u in ix)) lst.push([nn.map(u => ix[u]), v]); });
     return { lst, flo: isFinite(mn) ? 0.5 * mn : 0 }; };
   const cp = lire(inp.cp, 2), tr = lire(inp.tr, 3);
-  return { idn, K, NN, LP, LPP, LC, LWC, MK, XF, PRK, LPRO, pro, cp, tr, complet: cit && (inp.nform || 0) >= 3,
+  return { idn, K, NN, LP, LPP, LC, LWC, MK, XF, PRK, LPRO, pro, cp, tr, piv, complet: cit && (inp.nform || 0) >= 3,
            pari: inp.pari, france: !!inp.france, disc: inp.disc };
 }
 function mdzMarg4(w) {          // Harville simple : chance de chaque cheval d'être dans les 4 (w : somme 1)
@@ -5372,6 +5372,19 @@ function mdzNoter(R, Mod, net) {
     out.push({ q: I.map(i => R.idn[i]).sort((u, v) => u - v), pt, ed, edr, ev: pt * ed });
   }
   return out.sort((u, v) => v.ev - u.ev);
+}
+// chance de chaque cheval de finir dans les 4 selon le modèle (Harville corrigé, comme les combinaisons), et sa part chez le public du Multi
+function mdzChances(R, Mod) {
+  const th = Mod.force, lam = Mod.LAM;
+  const s = R.LP.map((v, i) => th[0] * v + th[1] * R.LPP[i] + th[2] * R.LC[i] + R.XF[i].reduce((a, x, j) => a + x * th[3 + j], 0));
+  const pr = mdzProba(s, R.MK), w = lam.map(l => pr.map(v => v > 0 ? Math.pow(v, l) : 0)), S = w.map(a => a.reduce((x, y) => x + y, 0));
+  const ids = [], m = new Array(pr.length).fill(0);
+  for (let i = 0; i < pr.length; i++) if (R.MK[i] && pr[i] > 0) ids.push(i);
+  for (const a of ids) { const pa = w[0][a] / S[0];
+    for (const b of ids) { if (b === a) continue; const pb = pa * w[1][b] / (S[1] - w[1][a]);
+      for (const c of ids) { if (c === a || c === b) continue; const pc = pb * w[2][c] / (S[2] - w[2][a] - w[2][b]), r = S[3] - w[3][a] - w[3][b] - w[3][c];
+        for (const d of ids) { if (d === a || d === b || d === c) continue; const t = pc * w[3][d] / r; m[a] += t; m[b] += t; m[c] += t; m[d] += t; } } } }
+  return R.idn.map((u, i) => ({ n: u, mod: m[i], pub: R.piv ? R.piv[i] : null })).sort((x, y) => y.mod - x.mod);
 }
 // Multi en N (Multi en 6, Mini Multi en 5) : un ticket de 3 € = C(N,4) combinaisons de 4 à 3/C(N,4) € ; rapport en N = rapport en 4 ÷ C(N,4)
 function mdzTickets(out, Mod, net, N) {
@@ -5600,11 +5613,25 @@ function _mdzRendu(kFocus) {
     const titre = bons.length ? `<div class="pp-q" style="padding:4px 10px;font-size:9px;color:var(--green)">${bons.length} combinaison${bons.length > 1 ? 's' : ''} à rendement estimé ≥ ${fmt2(seuil)} (${eur(3 * bons.length)} pour toutes, ${eur(3 * Math.min(top, bons.length))} pour les ★) · ${bons.length > 10 ? 'les 10 meilleures ci-dessous · ' : ''}★ = les ${top} meilleures</div>`
       : `<div class="pp-q" style="padding:4px 10px;font-size:9px">aucune combinaison en 4 ≥ ${fmt2(seuil)}${tBon ? '' : ' : PASSER'} · les 3 meilleures pour info</div>`;
     const nC = Nt * (Nt - 1) * (Nt - 2) * (Nt - 3) / 24;
+    let tGrille = '';                       // poids de chaque cheval du ticket, puis les suivants : chance d'être dans les 4 (modèle) et part chez le public du Multi
+    if (tk) {
+      const ch = mdzChances(R, Mod), dans = new Set(tk.t), tic = ch.filter(o => dans.has(o.n)), apres = ch.filter(o => !dans.has(o.n)).slice(0, 4), all = tic.concat(apres);
+      const pubOk = all.some(o => o.pub != null), pcz = x => x == null ? '–' : Math.round(100 * x) + '%';
+      const td = 'padding:1px 4px;text-align:center;white-space:nowrap', lab = `${td};text-align:left;color:var(--text-dim)`;
+      const sep = i => i === tic.length ? 'border-left:1px solid var(--border);' : '';
+      const sous = o => o.pub != null && o.mod >= 1.2 * o.pub;
+      tGrille = `<div style="overflow-x:auto;padding:4px 0 0 20px"><table style="border-collapse:collapse;font-family:'Space Mono',monospace;font-size:9px">`
+        + `<tr><td style="${lab}"></td><td colspan="${tic.length}" style="${td};color:var(--text-dim)">ticket</td>${apres.length ? `<td colspan="${apres.length}" style="${td};${sep(tic.length)}color:var(--text-dim)">hors ticket</td>` : ''}</tr>`
+        + `<tr><td style="${lab}">n°</td>${all.map((o, i) => `<td style="${td};${sep(i)}${i >= tic.length ? 'color:var(--text-dim);' : ''}"><b>${o.n}</b></td>`).join('')}</tr>`
+        + `<tr><td style="${lab}">modèle</td>${all.map((o, i) => `<td style="${td};${sep(i)}${sous(o) ? 'color:var(--green);font-weight:700;' : ''}">${pcz(o.mod)}</td>`).join('')}</tr>`
+        + (pubOk ? `<tr><td style="${lab}">public</td>${all.map((o, i) => `<td style="${td};${sep(i)}color:var(--text-dim)">${pcz(o.pub)}</td>`).join('')}</tr>` : '')
+        + `</table></div><div class="pp-q" style="padding:2px 0 0 20px;font-size:8px;line-height:1.4">modèle = chance de finir dans les 4 · public = part de chaque cheval chez les joueurs du Multi${pubOk ? ' · en vert : le public le joue au moins 20 % de moins que sa chance' : ''} · hors ticket = les 4 chevaux les plus forts du modèle qui ne sont pas dans le ticket</div>`;
+    }
     const tHtml = !tk ? '' : `<div style="padding:5px 10px 4px;border-top:1px dashed var(--border)">`
       + `<div class="pp-q" style="font-size:9px;${tBon ? 'color:var(--green)' : ''}">${typ} en ${Nt} · un seul ticket de 3 € (= ${nC} combinaisons de 4) · ${tVal ? (tBon ? 'à suivre' : `rendement estimé < ${fmt2(tSeuil)} : passer`) : 'pas encore validé : pour info'}</div>`
       + `<div style="display:flex;gap:8px;align-items:baseline;font-size:11px;margin-top:2px"><span style="min-width:12px"></span><span style="flex:1;font-family:'Space Mono',monospace;font-size:11px;white-space:nowrap"><b>${tk.t.join(' - ')}</b></span>`
       + `<span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${tBon ? 'var(--green)' : 'var(--text-mid)'};white-space:nowrap">EV ${fmt2(tk.ev)}</span></div>`
-      + `<div class="pp-q" style="padding-left:20px;font-size:9px">chance ${pc(tk.pt)} · rapport moyen si touché ≈ ${eur(3 * tk.ev / tk.pt)} pour 3 €</div></div>`;
+      + `<div class="pp-q" style="padding-left:20px;font-size:9px">chance ${pc(tk.pt)} · rapport moyen si touché ≈ ${eur(3 * tk.ev / tk.pt)} pour 3 €</div>${tGrille}</div>`;
     const M = E.mas[k], maj = E.tmul[k] ? hhmm(E.tmul[k]) : '–';
     const info = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">${en.partants} partants · masse du ${typ} ${eur(en.T)} · gagnant ${eur(M.tot_g)} · répartition relevée à ${maj}${R.complet ? '' : ' · formules en 5-7 pas encore publiées'}${recharger}</div>`;
     cartes.push({ co, parti, html: `<div class="pp-card" id="mdz-${k}"${suivre ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:10px;color:${suivre ? 'var(--green)' : 'var(--text-dim)'}">${suivre ? 'À SUIVRE' : 'PASSER'}</span></div>`

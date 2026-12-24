@@ -314,7 +314,7 @@ input[readonly]{opacity:.5;cursor:default}
 #btn-haut{position:fixed;right:14px;bottom:calc(var(--safe-bot) + 88px);z-index:60;display:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--gold-lite);background:var(--bg3);color:var(--gold-lite);font-size:18px;line-height:1;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer}
 #btn-haut.show{display:flex}
 /* onglets Dr Z : tout le contenu agrandi d'un bloc (texte et espacements ensemble → mise en page inchangée) ; réglable 100 / 115 / 130 % */
-#drz-content,#drzcp-content,#drzcg-content,#drzres-content,#drztr-content,#mpl-content,#psp-content{zoom:var(--drz-zoom,1.15)}
+#drz-content,#drzcp-content,#drzcg-content,#drzres-content,#drztr-content,#mpl-content,#psp-content,#mdz-content{zoom:var(--drz-zoom,1.15)}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.success{border-color:rgba(58,145,98,.5);color:#5fcd8a}
 #toast.error{border-color:rgba(140,58,58,.5);color:#e05c5c}
@@ -454,6 +454,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('drzres')" id="tab-drzres"><span class="nav-icon">📋</span>Résumé Dr Z</button>
     <button class="nav-btn" onclick="goTo('mpl')" id="tab-mpl"><span class="nav-icon">📍</span>Placé FR</button>
     <button class="nav-btn" onclick="goTo('psp')" id="tab-psp"><span class="nav-icon">🏇</span>Plat SP FR</button>
+    <button class="nav-btn" onclick="goTo('mdz')" id="tab-mdz"><span class="nav-icon">🎰</span>Multi</button>
     <button class="nav-toggle" id="nav-toggle" onclick="_navBascule()">▾ Autres onglets (24)</button>
     <button class="nav-btn nav-extra" onclick="_navReplier();goTo('drztr')" id="tab-drztr"><span class="nav-icon">🔺</span>Dr Z Trio</button>
     <button class="nav-btn nav-extra" onclick="_navReplier();goTo('marche')" id="tab-marche"><span class="nav-icon">📈</span>Marché cotes</button>
@@ -706,6 +707,18 @@ input[readonly]{opacity:.5;cursor:default}
           Placé FR<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Attelé France · le cheval que le public sous-estime pour la place (à tester)</small>
           <button class="btn full" onclick="mplCharge=false;chargerMpl(true)" style="margin-top:16px;font-size:11px">Charger Placé FR →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MULTI (Dr Z du Multi, suivi sur le papier, 24/12/2026) -->
+    <div class="screen" id="screen-mdz">
+      <div id="mdz-content">
+        <div class="empty">
+          <div class="empty-icon">🎰</div>
+          Multi<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Dr Z du Multi · combinaisons à rendement estimé ≥ 1,2 (suivi sur le papier)</small>
+          <button class="btn full" onclick="mdzCharge=false;chargerMdz(true)" style="margin-top:16px;font-size:11px">Charger Multi →</button>
         </div>
       </div>
     </div>
@@ -1080,7 +1093,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ── Navigation ──
 // bouton « ⬆ » flottant (onglets Dr Z) : visible dès qu'on a descendu de plus de 400 px
-const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg', 'drzres', 'drztr', 'mpl', 'psp'];
+const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg', 'drzres', 'drztr', 'mpl', 'psp', 'mdz'];
 function _majBtnHaut() { const b = document.getElementById('btn-haut'); if (b) b.classList.toggle('show', _ECRANS_HAUT.includes(typeof currentScreen !== 'undefined' ? currentScreen : '') && window.scrollY > 400); }
 window.addEventListener('scroll', _majBtnHaut, { passive: true });
 function goTo(screen) {
@@ -1113,6 +1126,7 @@ function goTo(screen) {
   if (screen === 'drztr') { chargerDrztr(); }
   if (screen === 'mpl') { chargerMpl(); }
   if (screen === 'psp') { chargerPsp(); }
+  if (screen === 'mdz') { chargerMdz(); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -5228,6 +5242,356 @@ function _pspRendu(kFocus) {
     + resume + `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex"><button onclick="_pspMajToutes(this)" style="${btnMaj};margin-left:auto">↺ Actualiser les mises de toutes les courses</button></div>`
     + (body || `<div class="empty"><div class="empty-icon">🏇</div>Aucune course de plat en France ce jour-là</div>`);
   const c = kFocus && document.getElementById('psp-' + kFocus);
+  if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); }
+  else window.scrollTo(0, y0);
+}
+
+// ── MULTI Dr Z : calcul d'une course (identique à multi_drz.py) ──
+// inp : { masses:{tot_g, tot_p, mises_g:{n:€}, mises_p:{n:€}}, cit:{n: mise « en combinaisons de 4 »}, nform, np:[n], partants,
+//         pro:{n:[rang, cote]}, X:{n:[traits bruts, dans l'ordre de Mod.feat, null si inconnu]}, cp:{"a-b": part}, tr:{"a-b-c": part},
+//         disc:'ATTELÉ'|'PLAT'|'MONTÉ'|…, france:bool, pari:'MULTI'|'MMULTI' }
+// Mod : modele_multi_drz.json
+function mdzConstruire(inp, Mod) {
+  const L = Mod.L, F = Mod.feat.length, NP = new Set((inp.np || []).map(Number));
+  const mg = inp.masses.mises_g || {}, mpz = inp.masses.mises_p || {};
+  let listed = Object.keys(mg).map(Number).filter(u => Number(mg[u]) > 0 && !NP.has(u));
+  listed.sort((a, b) => (Number(mg[b]) - Number(mg[a])) || (a - b)); listed = listed.slice(0, L - 2);
+  const K = listed.length; if (K < 8) return null;
+  const tot = Number(inp.masses.tot_g); if (!(tot > 0)) return null;
+  const tp = Number(inp.masses.tot_p);
+  const p = listed.map(u => Number(mg[u]) / tot);
+  let pl = listed.map(u => { const v = Number(mpz[u]); return v > 0 && tp > 0 ? v / tp : NaN; });
+  const rat = pl.map((v, i) => v / p[i]).filter(v => isFinite(v)), mr = rat.length ? rat.reduce((a, b) => a + b, 0) / rat.length : NaN;
+  pl = pl.map((v, i) => isFinite(v) ? v : (isFinite(mr) ? p[i] * mr : p[i]));
+  const res = Math.max(1 - p.reduce((a, b) => a + b, 0), 1e-4);
+  const q = {}; Object.keys(inp.cit || {}).forEach(u => { if (!NP.has(Number(u))) q[Number(u)] = Number(inp.cit[u]); });
+  const sq = Object.values(q).reduce((a, b) => a + b, 0), cit = sq > 0;
+  let idn, pu, piv = null;
+  if (cit) {
+    const ls = new Set(listed);
+    const autres = Object.keys(q).map(Number).sort((a, b) => (q[b] - q[a]) || (a - b)).filter(u => !ls.has(u)).slice(0, L - K);
+    const qa = autres.map(u => q[u]), sqa = qa.reduce((a, b) => a + b, 0);
+    pu = autres.length && sqa > 0 ? qa.map(v => res * v / sqa) : autres.map(() => res / Math.max(autres.length, 1));
+    idn = listed.concat(autres);
+    const pv = idn.map(u => q[u] || 0), sv = pv.reduce((a, b) => a + b, 0); piv = pv.map(v => 4 * v / sv);
+  } else {
+    const n = Math.max(inp.partants || K, K), nu = Math.max(Math.min(n - K, L - K), 0);
+    pu = new Array(nu).fill(res / Math.max(nu, 1)); idn = listed.slice();
+  }
+  const nu = pu.length, NN = K + nu;
+  const LP = new Array(L).fill(0), LPP = new Array(L).fill(0), LC = new Array(L).fill(0), LWC = new Array(L).fill(0), MK = new Array(L).fill(false);
+  for (let i = 0; i < NN; i++) MK[i] = true;
+  const spl = pl.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < K; i++) { LP[i] = Math.log(p[i]); LPP[i] = Math.log(pl[i] / spl * Math.min(spl, 1)); }
+  for (let i = K; i < NN; i++) { LP[i] = Math.log(Math.max(pu[i - K], 1e-6)); LPP[i] = LP[i]; }
+  if (cit) {
+    const wpub = mdzForcesPublic(piv);
+    for (let i = 0; i < NN; i++) { LC[i] = Math.log(Math.max(piv[i] / 4, 1e-5)); LWC[i] = Math.log(wpub[i]); }
+  } else for (let i = 0; i < NN; i++) { LC[i] = LP[i]; LWC[i] = LP[i]; }
+  // traits : centrés sur les chevaux connus (inconnu → 0 après centrage)
+  const ni = idn.length, XF = Array.from({ length: L }, () => new Array(F).fill(0));
+  for (let j = 0; j < F; j++) {
+    const col = idn.map(u => { const r = (inp.X || {})[u]; const v = r ? r[j] : null; return v == null ? NaN : Number(v); });
+    const ok = col.filter(v => isFinite(v)), mu = ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : NaN;
+    for (let i = 0; i < ni; i++) XF[i][j] = isFinite(col[i]) && isFinite(mu) ? col[i] - mu : 0;
+  }
+  // pronostic du PMU
+  const PRK = new Array(L).fill(99), LPRO = new Array(L).fill(Math.log(1e-4)), pro = Object.keys(inp.pro || {}).length > 0;
+  if (pro) {
+    idn.forEach((u, i) => { const e = inp.pro[u]; if (e && e[0] != null) PRK[i] = Number(e[0]); });
+    let pp = idn.map(u => { const e = inp.pro[u], c = e ? e[1] : null; return c != null && isFinite(Number(c)) ? 1 / (Number(c) + 1) : NaN; });
+    const fin = pp.filter(v => isFinite(v));
+    if (fin.length >= 4) { const mn = Math.min(...fin) / 2; pp = pp.map(v => isFinite(v) ? v : mn); const s = pp.reduce((a, b) => a + b, 0); pp.forEach((v, i) => { LPRO[i] = Math.log(v / s); }); }
+  }
+  // couplé placé (paires) et Trio (trios) les plus joués
+  const ix = {}; idn.forEach((u, i) => { ix[u] = i; });
+  const lire = (o, k) => { const lst = []; let mn = Infinity;
+    Object.keys(o || {}).forEach(key => { const nn = key.split('-').map(Number), v = Number(o[key]); if (!(v > 0) || nn.length !== k) return; mn = Math.min(mn, v); if (nn.every(u => u in ix)) lst.push([nn.map(u => ix[u]), v]); });
+    return { lst, flo: isFinite(mn) ? 0.5 * mn : 0 }; };
+  const cp = lire(inp.cp, 2), tr = lire(inp.tr, 3);
+  return { idn, K, NN, LP, LPP, LC, LWC, MK, XF, PRK, LPRO, pro, cp, tr, complet: cit && (inp.nform || 0) >= 3,
+           pari: inp.pari, france: !!inp.france, disc: inp.disc };
+}
+function mdzMarg4(w) {          // Harville simple : chance de chaque cheval d'être dans les 4 (w : somme 1)
+  const n = w.length, m = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) { const a = w[i]; if (!(a > 0)) continue;
+    for (let j = 0; j < n; j++) { if (j === i) continue; const b = a * w[j] / (1 - w[i]);
+      for (let k = 0; k < n; k++) { if (k === i || k === j) continue; const c = b * w[k] / (1 - w[i] - w[j]), r3 = 1 - w[i] - w[j] - w[k];
+        for (let l = 0; l < n; l++) { if (l === i || l === j || l === k) continue; const t = c * w[l] / r3; if (!isFinite(t)) continue; m[i] += t; m[j] += t; m[k] += t; m[l] += t; } } } }
+  return m;
+}
+function mdzForcesPublic(pi) {
+  const pp = pi.map(v => Math.max(v, 1e-6)); let w = pp.slice(); let s = w.reduce((a, b) => a + b, 0); w = w.map(v => v / s);
+  for (let it = 0; it < 8; it++) { const m = mdzMarg4(w); w = w.map((v, i) => v * Math.pow(pp[i] / Math.max(m[i], 1e-9), 0.9)); s = w.reduce((a, b) => a + b, 0); w = w.map(v => v / s); }
+  return w;
+}
+function mdzProba(s, MK) {
+  let mx = -Infinity; for (let i = 0; i < s.length; i++) if (MK[i] && s[i] > mx) mx = s[i];
+  const e = s.map((v, i) => MK[i] ? Math.exp(v - mx) : 0), t = e.reduce((a, b) => a + b, 0); return e.map(v => v / t);
+}
+const MDZ_PERM = (() => { const o = []; const r = (a, rest) => { if (!rest.length) { o.push(a); return; } rest.forEach((x, i) => r(a.concat([x]), rest.slice(0, i).concat(rest.slice(i + 1)))); }; r([], [0, 1, 2, 3]); return o; })();
+function mdzPset(pr, I, lam) {          // chance que les 4 chevaux I soient les 4 premiers (tous ordres)
+  const w = lam.map(l => pr.map(v => v > 0 ? Math.pow(v, l) : 0)), S = w.map(a => a.reduce((x, y) => x + y, 0));
+  let t = 0;
+  for (const pm of MDZ_PERM) {
+    const a = I[pm[0]], b = I[pm[1]], c = I[pm[2]], d = I[pm[3]];
+    t += (w[0][a] / S[0]) * (w[1][b] / (S[1] - w[1][a])) * (w[2][c] / (S[2] - w[2][a] - w[2][b])) * (w[3][d] / (S[3] - w[3][a] - w[3][b] - w[3][c]));
+  }
+  return t;
+}
+const MDZ_PAIRES = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]], MDZ_TRIOS = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]];
+function mdzLigne(R, I, Mod, cache) {
+  const lg = v => Math.log(Math.max(v, 1e-12));
+  const pLP = cache.pLP || (cache.pLP = mdzProba(R.LP, R.MK)), pLW = cache.pLW || (cache.pLW = mdzProba(R.LWC, R.MK)), pLR = cache.pLR || (cache.pLR = mdzProba(R.LPRO, R.MK));
+  const lp = lg(mdzPset(pLP, I, Mod.LAM)), lpc = lg(mdzPset(pLW, I, Mod.LAM1)), lpro = R.pro ? lg(mdzPset(pLR, I, Mod.LAM1)) : lp;
+  const plc = I.reduce((a, i) => a + R.LPP[i] - R.LP[i], 0);
+  const xs = Mod.feat.map((f, j) => I.reduce((a, i) => a + R.XF[i][j], 0));
+  const n4 = I.filter(i => R.PRK[i] <= 4).length;
+  const aut = (o, sub) => {
+    if (!o.lst.length) return [0, 0, 0];
+    const key = a => a.slice().sort((x, y) => x - y).join(','), M = cache[sub.length === 6 ? 'mcp' : 'mtr'] || (cache[sub.length === 6 ? 'mcp' : 'mtr'] = (() => { const m = {}; o.lst.forEach(([ii, v]) => { m[key(ii)] = v; }); return m; })());
+    let s = 0, nb = 0; sub.forEach(sb => { const k = key(sb.map(t => I[t])); if (k in M) { s += M[k]; nb++; } else s += o.flo; });
+    return [Math.log(s), nb, 1];
+  };
+  const a2 = aut(R.cp, MDZ_PAIRES), a3 = aut(R.tr, MDZ_TRIOS);
+  const dm = [R.pari === 'MMULTI' ? 1 : 0, R.france ? 1 : 0, R.disc === 'PLAT' ? 1 : 0, R.disc === 'MONTÉ' ? 1 : 0, R.complet ? 1 : 0];
+  return [1, lp, lpc, plc].concat(xs, dm, [lpro, n4, n4 === 4 ? 1 : 0], [a2[0], a2[1], a3[0], a3[1], a2[2], a3[2]]);
+}
+// toutes les combinaisons de 4 parmi les 12 chevaux les plus forts : chance, rapport probable (ta mise comptée) et rendement estimé
+function mdzNoter(R, Mod, net) {
+  const th = Mod.force, F = Mod.feat.length, L = Mod.L;
+  const s = R.LP.map((v, i) => th[0] * v + th[1] * R.LPP[i] + th[2] * R.LC[i] + R.XF[i].reduce((a, x, j) => a + x * th[3 + j], 0));
+  const pr = mdzProba(s, R.MK);
+  const K = Math.min(R.NN, Mod.KMAX), ordre = pr.map((v, i) => i).filter(i => R.MK[i]).sort((a, b) => pr[b] - pr[a]), cand = ordre.slice(0, K);
+  const cache = {}, out = [];
+  for (let a = 0; a < K; a++) for (let b = a + 1; b < K; b++) for (let c = b + 1; c < K; c++) for (let d = c + 1; d < K; d++) {
+    const I = [cand[a], cand[b], cand[c], cand[d]], pt = mdzPset(pr, I, Mod.LAM), x = mdzLigne(R, I, Mod, cache);
+    let ed = Math.exp(x.reduce((u, v, j) => u + v * Mod.rapport[j], 0) + Mod.s2 / 2);
+    if (net > 0) { const gs = net / ed; ed = ed * gs / (gs + Mod.MISE); }
+    ed = Math.max(ed, Mod.MINI);
+    out.push({ q: I.map(i => R.idn[i]).sort((u, v) => u - v), pt, ed, ev: pt * ed });
+  }
+  return out.sort((u, v) => v.ev - u.ev);
+}
+
+// ── MULTI (24/12/2026) : DR Z DU MULTI — combinaisons de 4 chevaux à rendement estimé ≥ 1,2 (SUIVI SUR LE PAPIER) ──
+// Modèle : modele_multi_drz.json (multi_drz.py v5, à côté d'index.html). Pour chaque course avec un Multi ou un Mini Multi : chance de chaque cheval
+// (cote du gagnant, cote du placé, répartition des enjeux du Multi, traits : dernière course, Conseil, ELO plat, pronostic PMU, modèle placé et
+// « à risque » en attelé France) ; chance de chaque combinaison de 4 parmi les 12 plus forts (Harville corrigé) ; rapport probable (répartition du
+// Multi, mises du Trio et du couplé placé, pronostic) ; rendement estimé = chance × rapport (ta mise de 3 € comptée).
+// Testé sur les mises FINALES (9 213 courses) : « toutes celles ≥ 1,2 » +9 % puis +2 % sur les deux moitiés, +73 % à l'aveugle (28 touchées).
+// Pas encore vérifié avec les mises à 0–10 min du départ : l'enregistreur du serveur relève désormais la répartition du Multi pour le mesurer.
+const MDZ_FICHIER = 'modele_multi_drz.json';
+let mdzCharge = false, mdzEtat = null, _mdzMod = null, _mdzModErr = '', _mdzPlace = null;
+async function _mdzModele() {
+  if (_mdzMod) return _mdzMod;
+  try {
+    const r = await fetch(MDZ_FICHIER + '?v=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) { _mdzModErr = `${MDZ_FICHIER} introuvable sur le site (${r.status}) : mets-le sur GitHub, à côté d'index.html`; return null; }
+    const j = await r.json();
+    if (!j || !Array.isArray(j.force) || !Array.isArray(j.rapport) || j.rapport.length !== j.cols.length || j.force.length !== 3 + j.feat.length) { _mdzModErr = `${MDZ_FICHIER} illisible`; return null; }
+    _mdzMod = j; return j;
+  } catch (e) { _mdzModErr = `${MDZ_FICHIER} illisible (${e.message})`; return null; }
+}
+async function _mdzModPlace() {          // modèle placé de l'attelé France : complet ET marché recalibré (pour le trait « modèle placé »)
+  if (_mdzPlace !== null) return _mdzPlace;
+  try {
+    const r = await fetch(MPL_FICHIER + '?v=' + Date.now(), { cache: 'no-store' }); const j = r.ok ? await r.json() : null;
+    const ok = m => m && Array.isArray(m.colonnes) && m.colonnes.length === m.coefs.length;
+    _mdzPlace = j && ok(j.complet) && ok(j.marche) ? { complet: j.complet, marche: j.marche } : false;
+  } catch (e) { _mdzPlace = false; }
+  return _mdzPlace;
+}
+function _mdzGetMulti(dateStr, r, c) { return _drzDedup(`mu|${dateStr}|${r}|${c}`, () => _mdzGetMulti0(dateStr, r, c), 20000); }
+async function _mdzGetMulti0(dateStr, r, c) {
+  try {
+    const x = await fetch(`${API_URL_PRIMARY}/multi?date=${dateStr}&reunion=${r}&course=${c}`, { signal: AbortSignal.timeout(20000), cache: 'no-store' });
+    const j = await x.json().catch(() => null);
+    if (j && j.ok) return j;
+    if (x.status === 404 && j && /pas de Multi/.test(j.error || '')) return { ok: false, sans: true };
+  } catch (e) {}
+  return null;
+}
+const _mdzDisc = d => { d = String(d || '').toUpperCase(); return d.includes('ATTELE') ? 'ATTELÉ' : d.includes('MONTE') ? 'MONTÉ' : d.includes('PLAT') ? 'PLAT' : null; };
+function _mdzMusique(mu) {          // dernière course (la plus récente d'abord) : gagnée ? dans les 3 ? « à risque » (non classé : D, A, T…)
+  const t = [...String(mu || '').replace(/\(\d+\)/g, ' ').matchAll(/(\d{1,2}|[A-Z])[a-z]/g)].map(m => m[1]);
+  if (!t.length) return null;
+  const nc = x => /^[A-Z]$/.test(x);
+  return { gagne: t[0] === '1' ? 1 : 0, top3: ['1', '2', '3'].includes(t[0]) ? 1 : 0, risque: nc(t[0]) || t.slice(0, 3).filter(nc).length >= 2 ? 1 : 0 };
+}
+// entrée du calcul (même forme que multi_drz.py) à partir des données de l'appli ; null si la course ne peut pas être notée
+function _mdzEntree(E, co, Mod) {
+  const k = `${co.r}-${co.c}`, mu = E.mul[k], nt = E.nts[k], M = E.mas[k];
+  if (!mu || !mu.ok) return { err: 'répartition du Multi indisponible' };
+  if (!M || !(Number(M.tot_g) > 0 && Number(M.tot_p) > 0)) return { err: 'masses indisponibles (paris pas encore ouverts ?)' };
+  const np = [], cit = {}, forms = new Set();
+  Object.entries(mu.chevaux || {}).forEach(([n, v]) => {
+    if (String(v.statut || '').toUpperCase() !== 'PARTANT') { np.push(Number(n)); return; }
+    let q = 0; Object.entries(v.en || {}).forEach(([en, e]) => { forms.add(en); q += Number(e || 0) * 4 / Number(en); }); cit[Number(n)] = q;
+  });
+  const parts = Object.keys(cit).map(Number);
+  const cs = nt && nt.chevaux ? nt.chevaux.filter(h => h.numero != null) : [], byN = {}; cs.forEach(h => { byN[Number(h.numero)] = h; });
+  const F = Mod.feat, X = {}, fi = f => F.indexOf(f);
+  parts.forEach(n => { X[n] = new Array(F.length).fill(null); X[n][fi('num_haut')] = n >= 10 ? 1 : 0; });
+  const stars = new Set(((Mod.stars || {})[co.disc] || []).map(s => String(s).toUpperCase().trim()));
+  parts.forEach(n => { const h = byN[n]; if (!h) return;
+    if (h.driver) X[n][fi('star')] = stars.has(String(h.driver).toUpperCase().trim()) ? 1 : 0;
+    const ms = _mdzMusique(h.musique); if (ms) { X[n][fi('gagne_der')] = ms.gagne; X[n][fi('top3_der')] = ms.top3; } });
+  if (cs.length >= 0.8 * parts.length) {          // top 3 du Conseil
+    const brut = cs.every(h => h.score_brut != null);
+    const ord = cs.slice().sort((a, b) => brut ? b.score_brut - a.score_brut : ((b.note_pmu - a.note_pmu) || ((b.proba_pmu || 0) - (a.proba_pmu || 0)))).map(h => Number(h.numero));
+    const top = new Set(ord.slice(0, 3)); parts.forEach(n => { X[n][fi('conseil_top3')] = top.has(n) ? 1 : 0; });
+  }
+  const pro = mu.pronostic || {};
+  if (Object.keys(pro).length) parts.forEach(n => { const e = pro[n]; X[n][fi('presse_top3')] = e && e[0] != null && Number(e[0]) <= 3 ? 1 : 0; });
+  // ELO plat (onglet ELO PLAT) : top 3 ; un cheval sans valeur est placé au rang de sa cote (comme à l'apprentissage)
+  const data = E.res[k];
+  if (co.disc === 'PLAT' && data && data.chevaux && PP_VAL && PP_VAL.chevaux) {
+    try {
+      data._dateRef = E.dateIso; const ev = platPlusEvaluer(data); _ppAttacherValeurs(ev, data);
+      const vE = {}; ev.filter(e => e.val).forEach(e => { vE[Number(e.numero)] = e.val.v; });
+      const oc = Object.keys(M.mises_g || {}).map(Number).filter(n => Number(M.mises_g[n]) > 0 && cit[n] != null).sort((a, b) => (M.mises_g[b] - M.mises_g[a]) || (a - b));
+      if (oc.filter(n => vE[n] != null).length >= 0.7 * oc.length) {
+        const oe = Object.keys(vE).map(Number).filter(n => cit[n] != null).sort((a, b) => (vE[b] - vE[a]) || (a - b));
+        oc.forEach((n, i) => { if (vE[n] == null) oe.splice(Math.min(i, oe.length), 0, n); });
+        const top = new Set(oe.slice(0, 3)); parts.forEach(n => { X[n][fi('elo_top3')] = top.has(n) ? 1 : 0; });
+      }
+    } catch (e) {}
+  }
+  // attelé France : chance de placé du modèle placé ÷ celle du marché recalibré (log2), et « à risque » (musique)
+  if (co.disc === 'ATTELÉ' && !co.etr && _mdzPlace && cs.length >= 8 && cs.length <= 20 && cs.every(h => h.score_brut != null && h.nb_courses != null)) {
+    const dbg = {}; (nt.debug_features || []).forEach(f => { if (f && f.numero != null) dbg[Number(f.numero)] = f; });
+    if (cs.every(h => dbg[Number(h.numero)])) {
+      try {
+        const nums = cs.map(h => Number(h.numero)), cotes = nums.map(n => Number(byN[n].cote) || 0), P = DRZ_P.attele;
+        const m = _drzMises(nums, cotes, M), r = _drzCalc(m.sg, m.sp, Number(M.tot_p), P.trj, P.a);
+        const Hc = _mplCalc(_mdzPlace.complet, cs, nums, dbg, r.pl, m.sp, r.rap), Hm = _mplCalc(_mdzPlace.marche, cs, nums, dbg, r.pl, m.sp, r.rap);
+        nums.forEach((n, i) => { if (!X[n]) return;
+          X[n][fi('place_modele')] = Math.max(-3, Math.min(3, Math.log2(Math.max(Hc[i].P, 1e-4) / Math.max(Hm[i].P, 1e-4))));
+          const ms = _mdzMusique(byN[n].musique); X[n][fi('risque')] = ms ? ms.risque : null; });
+      } catch (e) {}
+    }
+  }
+  const part = (o, tot) => { const r = {}; if (!o || !(Number(tot) > 0)) return r; Object.entries(o).forEach(([kk, v]) => { if (Number(v) > 0) r[kk] = Number(v) / Number(tot); }); return r; };
+  const T = Object.values(cit).reduce((a, b) => a + b, 0) / 4;
+  return { inp: { masses: { tot_g: Number(M.tot_g), tot_p: Number(M.tot_p), mises_g: M.mises_g || {}, mises_p: M.mises_p || {} }, cit, nform: forms.size, np,
+                  partants: parts.length, pro, X, cp: part(M.cp_mises, M.cp_total), tr: part(M.tr_mises, M.tr_total),
+                  disc: co.disc, france: !co.etr, pari: mu.pari }, T, pari: mu.pari, partants: parts.length };
+}
+async function chargerMdz(force) {
+  if (mdzCharge && !force) return;
+  const inp = document.getElementById('mdz-date'), dSel = inp && inp.value;
+  const el = document.getElementById('mdz-content');
+  el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Multi…</span></div>';
+  const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date(), pad = n => String(n).padStart(2, '0');
+  const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear(), dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
+  try {
+    const Mod = await _mdzModele();
+    if (!Mod) throw new Error(_mdzModErr || 'modèle indisponible');
+    await _mdzModPlace();
+    const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
+    if (!resp.ok) throw new Error('Programme indisponible');
+    const tous = ((await resp.json()).courses || []).map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, disc: _mdzDisc(c.disc), etr: _pEtr(c.pays), pays: c.pays })).filter(c => c.disc);
+    const E = { dateStr, dateIso, courses: [], mul: {}, nts: {}, mas: {}, res: {}, tmas: {}, tmul: {}, tprog: Date.now() };
+    let vus = 0;
+    const upd = (txt, a, b) => { const pct = b ? Math.round(a / b * 100) : 100; el.innerHTML = `<div class="dash-progress">${txt} ${a}/${b} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
+    upd('Recherche des courses avec un Multi…', 0, tous.length);
+    for (let i = 0; i < tous.length; i += 3) await Promise.all(tous.slice(i, i + 3).map(async co => {
+      const j = await _mdzGetMulti(dateStr, co.r, co.c), k = `${co.r}-${co.c}`;
+      if (j && j.ok) { E.mul[k] = j; E.tmul[k] = Date.now(); E.courses.push(co); }
+      vus++; upd('Recherche des courses avec un Multi…', vus, tous.length);
+    }));
+    if (E.courses.some(co => co.disc === 'PLAT')) await chargerValeursPP();
+    let n = 0;
+    for (let i = 0; i < E.courses.length; i += 2) await Promise.all(E.courses.slice(i, i + 2).map(async co => {
+      const k = `${co.r}-${co.c}`, q = `date=${dateStr}&reunion=${co.r}&course=${co.c}`;
+      const nt = co.disc === 'ATTELÉ' && !co.etr ? await _mplGetNotes(dateStr, co.r, co.c) : await _drzGetJ(`${API_URL_PRIMARY}/notes_pmu?${q}`);
+      if (nt && nt.chevaux) E.nts[k] = nt;
+      if (co.disc === 'PLAT') { const j = await _drzGetJ(`${API_URL_PRIMARY}/plat_plus?${q}`); if (j) E.res[k] = j; }
+      const M = await _drzGetMasses(dateStr, co.r, co.c); if (M) { E.mas[k] = M; E.tmas[k] = Date.now(); }
+      n++; upd('Chargement des courses Multi…', n, E.courses.length);
+    }));
+    mdzEtat = E; mdzCharge = true;
+    _mdzRendu();
+  } catch (e) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="mdzCharge=false;chargerMdz(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
+  }
+}
+async function _mdzMaj(k, btn) {
+  const E = mdzEtat; if (!E) return;
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  const [r, c] = k.split('-');
+  const [M, mu] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _mdzGetMulti0(E.dateStr, r, c)]);
+  if (M) { E.mas[k] = M; E.tmas[k] = Date.now(); }
+  if (mu && mu.ok) { E.mul[k] = mu; E.tmul[k] = Date.now(); }
+  _mdzRendu(k);
+}
+async function _mdzMajToutes(btn) {
+  const E = mdzEtat; if (!E) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Actualisation…'; }
+  for (let i = 0; i < E.courses.length; i += 3) await Promise.all(E.courses.slice(i, i + 3).map(async co => {
+    const k = `${co.r}-${co.c}`, [M, mu] = await Promise.all([_drzGetMasses(E.dateStr, co.r, co.c), _mdzGetMulti0(E.dateStr, co.r, co.c)]);
+    if (M) { E.mas[k] = M; E.tmas[k] = Date.now(); } if (mu && mu.ok) { E.mul[k] = mu; E.tmul[k] = Date.now(); }
+  }));
+  _mdzRendu();
+}
+function _mdzRendu(kFocus) {
+  const E = mdzEtat, Mod = _mdzMod, el = document.getElementById('mdz-content'); if (!E || !Mod || !el) return;
+  const c0 = kFocus && document.getElementById('mdz-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
+  const ouverts = new Set([...el.querySelectorAll('details[open]')].map(d => d.id).filter(Boolean));
+  const btnMaj = "background:var(--gold-dim);border:1px solid var(--gold-lite);color:var(--gold-lite);border-radius:4px;padding:4px 10px;font-family:'Space Mono',monospace;font-size:10px;font-weight:700;cursor:pointer";
+  const btnP = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
+  const fmt2 = x => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), eur = x => Math.round(Number(x)).toLocaleString('fr-FR') + ' €';
+  const pc = x => x < 0.001 ? '< 0,1 %' : (x * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %';
+  const hhmm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const now = new Date(), auj = E.dateIso === now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  const seuil = (Mod.regle || {}).seuil || 1.2, top = (Mod.regle || {}).top || 5;
+  const cartes = [], aJouer = [];
+  E.courses.forEach(co => {
+    const k = `${co.r}-${co.c}`;
+    let tD = null, dep = '', parti = false;
+    if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number); tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
+    const mu = E.mul[k], typ = mu && mu.pari === 'MMULTI' ? 'Mini Multi' : 'Multi';
+    const head = `<span class="pp-card-c">R${co.r}C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px;font-variant-numeric:tabular-nums">${co.lieu || ''} · ${typ} · ${co.disc.toLowerCase()}${co.etr ? ' étranger' : ''}${dep}</span>`;
+    const recharger = `<button onclick="_mdzMaj('${k}',this)" style="${btnP};margin-left:auto">↺ mises</button>`;
+    const passer = msg => cartes.push({ co, parti, html: `<div class="pp-card" id="mdz-${k}"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px;font-size:10px;display:flex;gap:6px;align-items:center">${msg}${recharger}</div></div>` });
+    const en = _mdzEntree(E, co, Mod);
+    if (en.err) return passer(en.err);
+    let R = null, out = [];
+    try { R = mdzConstruire(en.inp, Mod); if (R) out = mdzNoter(R, Mod, (R.complet && Mod.trj_multi_complet ? Mod.trj_multi_complet : Mod.trj_multi) * en.T); } catch (e) { return passer('calcul impossible : ' + e.message); }
+    if (!R) return passer('moins de 8 chevaux dans les masses (paris pas encore ouverts ?)');
+    const bons = out.filter(o => o.ev >= seuil), best = out[0];
+    if (bons.length && !parti) aJouer.push({ k, co, tD, n: bons.length, best: bons[0] });
+    const lignes = (bons.length ? bons.slice(0, 10) : out.slice(0, 3)).map((o, i) => {
+      const st = bons.length && i < top, col = o.ev >= seuil ? 'var(--green)' : 'var(--text-mid)';
+      return `<div style="padding:4px 10px;font-size:11px"><div style="display:flex;gap:8px;align-items:baseline"><span style="min-width:12px;color:var(--gold);font-size:9px">${st ? '★' : ''}</span>`
+        + `<span style="flex:1;font-family:'Space Mono',monospace;font-size:11px;white-space:nowrap"><b>${o.q.join(' - ')}</b></span>`
+        + `<span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${col};white-space:nowrap">EV ${fmt2(o.ev)}</span></div>`
+        + `<div class="pp-q" style="padding-left:20px;font-size:9px">chance ${pc(o.pt)} · rapport probable ≈ ${eur(3 * o.ed)} pour 3 €</div></div>`;
+    });
+    const titre = bons.length ? `<div class="pp-q" style="padding:4px 10px;font-size:9px;color:var(--green)">${bons.length} combinaison${bons.length > 1 ? 's' : ''} à rendement estimé ≥ ${fmt2(seuil)} (${eur(3 * bons.length)} pour toutes, ${eur(3 * Math.min(top, bons.length))} pour les ★) · ${bons.length > 10 ? 'les 10 meilleures ci-dessous · ' : ''}★ = les ${top} meilleures</div>`
+      : `<div class="pp-q" style="padding:4px 10px;font-size:9px">aucune combinaison ≥ ${fmt2(seuil)} : PASSER · les 3 meilleures pour info</div>`;
+    const M = E.mas[k], maj = E.tmul[k] ? hhmm(E.tmul[k]) : '–';
+    const info = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">${en.partants} partants · masse du ${typ} ${eur(en.T)} · gagnant ${eur(M.tot_g)} · répartition relevée à ${maj}${R.complet ? '' : ' · formules en 5-7 pas encore publiées'}${recharger}</div>`;
+    cartes.push({ co, parti, html: `<div class="pp-card" id="mdz-${k}"${bons.length ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:10px;color:${bons.length ? 'var(--green)' : 'var(--text-dim)'}">${bons.length ? 'À SUIVRE' : 'PASSER'}</span></div>`
+      + titre + `<div style="padding:2px 0 4px">${lignes.join('')}</div>${info}</div>` });
+  });
+  const hk = x => /^\d\d:\d\d$/.test(x.co.heure || '') ? x.co.heure : '99:99';
+  cartes.sort((a, b) => hk(a).localeCompare(hk(b)) || a.co.r - b.co.r || a.co.c - b.co.c); aJouer.sort((a, b) => hk(a).localeCompare(hk(b)));
+  const av = cartes.filter(x => !x.parti), pa = cartes.filter(x => x.parti);
+  const body = av.map(x => x.html).join('') + (pa.length ? `<details id="mdz-parties" class="pp-reu"${ouverts.has('mdz-parties') ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">✓</span><span class="pp-reu-l">Courses déjà parties</span><span class="pp-reu-c">${pa.length}</span></summary>${pa.map(x => x.html).join('')}</details>` : '');
+  const resume = `<details id="mdz-resume" style="border-bottom:1px solid var(--border);background:var(--bg2)"${ouverts.has('mdz-resume') || !ouverts.size ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À SUIVRE (${aJouer.length}) · à regarder entre 10 min et le départ · suivi sur le papier</summary><div style="padding:4px 14px 10px">`
+    + (aJouer.length ? aJouer.map(f => `<div style="font-size:11px;padding:3px 0"><a href="#mdz-${f.k}" style="color:inherit;text-decoration:none"><span class="pp-q">R${f.co.r}C${f.co.c} ${f.co.heure || ''} ${f.co.lieu || ''}</span> · <b>${f.n}</b> combinaison${f.n > 1 ? 's' : ''} (${eur(3 * f.n)}) · meilleure <b>${f.best.q.join('-')}</b> (EV ${fmt2(f.best.ev)})</a></div>`).join('') : '<div class="pp-q" style="font-size:10px">aucune course à venir ne passe le seuil pour l\'instant (les mises bougent jusqu\'au départ : actualise près du départ)</div>')
+    + '</div></details>';
+  const hdr = `<div class="dash-refresh"><span>🎰 Multi · suivi sur le papier · ${E.courses.length} courses avec un Multi</span><span><input type="date" id="mdz-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){mdzCharge=false;chargerMdz(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:9px;padding:2px 4px;border-radius:4px"> <button class="drz-taille" onclick="_drzTaille()" style="${btnP}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
+  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">👁️ <b>Suivi sur le papier : pas encore de vrai jeu.</b> Règle figée le 24/12 : jouer en Multi en 4 (3 € la combinaison) les combinaisons à rendement estimé ≥ ${fmt2(seuil)}. Sur les mises de la clôture, elle a fait +9 % puis +2 % sur les deux moitiés et +73 % à l'aveugle, mais seulement 28 combinaisons touchées à l'aveugle, et jamais avec les mises de 0 à 10 min du départ. Le serveur relève maintenant la répartition du Multi : on saura bientôt ce qu'elle vaut à l'heure où tu joues.</div>`;
+  const info = `<b>Ce que calcule l'onglet</b> : pour chaque course avec un Multi (14 partants et plus) ou un Mini Multi (10 à 13), la <b>chance de chaque cheval</b> de finir dans les 4 (cote du gagnant et du placé, répartition des enjeux du Multi, dernière course, Conseil, ELO en plat, pronostic du PMU, et en attelé France le modèle placé et le cheval « à risque »), puis la <b>chance de chaque combinaison</b> de 4 parmi les 12 plus forts, son <b>rapport probable</b> (d'après ce que le public du Multi, du Trio et du couplé a misé, ta mise de 3 € comptée) et le <b>rendement estimé</b> = chance × rapport.<br><br>`
+    + `<b>EV ${fmt2(seuil)}</b> = ${fmt2(seuil)} € rendus en moyenne pour 1 € joué, selon le modèle. ★ = les ${top} meilleures de la course. Le rapport affiché est une estimation : l'erreur typique va de la moitié au double.<br><br>`
+    + `<b>Les mises bougent jusqu'au départ</b> : appuie sur ↺ mises juste avant de regarder une course. Modèle : ${Mod.periode || ''} (${(Mod.courses || 0).toLocaleString('fr-FR')} courses).`;
+  el.innerHTML = hdr + bandeau + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Ce que montre l'onglet</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.6">${info}</div></details>`
+    + resume + `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex"><button onclick="_mdzMajToutes(this)" style="${btnMaj};margin-left:auto">↺ Actualiser les mises de toutes les courses</button></div>`
+    + (body || `<div class="empty"><div class="empty-icon">🎰</div>Aucune course avec un Multi ce jour-là</div>`);
+  const c = kFocus && document.getElementById('mdz-' + kFocus);
   if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); }
   else window.scrollTo(0, y0);
 }

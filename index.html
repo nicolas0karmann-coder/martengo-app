@@ -5624,7 +5624,7 @@ function _mdzRendu(kFocus) {
       const etiq = `<table style="border-collapse:collapse;font-family:'Space Mono',monospace;font-size:9px;flex:none"><tr><td style="${tdl}">&nbsp;</td></tr><tr><td style="${tdl}">n°</td></tr>`
         + `<tr><td style="${tdl}">modèle</td></tr>${pubOk ? `<tr><td style="${tdl}">public</td></tr>` : ''}</table>`;
       const tdd = `padding:0 2px;text-align:center;white-space:nowrap;${lh}`;
-      tGrille = `<div style="display:flex;align-items:flex-start;padding:4px 0 0 8px">${etiq}<div style="overflow-x:auto;min-width:0;flex:1"><table style="border-collapse:collapse;font-family:'Space Mono',monospace;font-size:9px">`
+      tGrille = `<div class="no-swipe" style="display:flex;align-items:flex-start;padding:4px 0 0 8px">${etiq}<div style="overflow-x:auto;min-width:0;flex:1"><table style="border-collapse:collapse;font-family:'Space Mono',monospace;font-size:9px">`
         + `<tr><td colspan="${tic.length}" style="${tdd};color:var(--text-dim)">ticket</td>${apres.length ? `<td colspan="${apres.length}" style="${tdd};${sep(tic.length)}color:var(--text-dim)">hors ticket</td>` : ''}</tr>`
         + `<tr>${all.map((o, i) => `<td style="${tdd};${sep(i)}${i >= tic.length ? 'color:var(--text-dim);' : ''}"><b>${o.n}</b></td>`).join('')}</tr>`
         + `<tr>${all.map((o, i) => `<td style="${tdd};${sep(i)}${sous(o) ? 'color:var(--green);font-weight:700;' : ''}">${pcz(o.mod)}</td>`).join('')}</tr>`

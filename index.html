@@ -5616,17 +5616,16 @@ function _mdzRendu(kFocus) {
     let tGrille = '';                       // poids de chaque cheval du ticket, puis les suivants : chance d'être dans les 4 (modèle) et part chez le public du Multi
     if (tk) {
       const ch = mdzChances(R, Mod), dans = new Set(tk.t), tic = ch.filter(o => dans.has(o.n)), apres = ch.filter(o => !dans.has(o.n)).slice(0, 4), all = tic.concat(apres);
-      const pubOk = all.some(o => o.pub != null), pcz = x => x == null ? '–' : String(Math.round(100 * x));
+      const pubOk = all.some(o => o.pub != null), pcz = x => x == null ? '–' : Math.round(100 * x) + '%';
+      const td = 'padding:1px 4px;text-align:center;white-space:nowrap', lab = `${td};text-align:left;color:var(--text-dim)`;
       const sep = i => i === tic.length ? 'border-left:1px solid var(--border);' : '';
       const sous = o => o.pub != null && o.mod >= 1.2 * o.pub;
-      const td = 'padding:0;text-align:center;white-space:nowrap;overflow:hidden;height:16px;line-height:16px', tdl = `${td};text-align:left;color:var(--text-dim)`;
-      // tableau figé : il tient toujours dans la largeur de la carte (pas de défilement), chiffres en %
-      tGrille = `<div style="padding:4px 0 0 8px;overflow:hidden"><table style="border-collapse:collapse;table-layout:fixed;width:100%;font-family:'Space Mono',monospace;font-size:9px">`
-        + `<colgroup><col style="width:46px">${all.map(() => '<col>').join('')}</colgroup>`
-        + `<tr><td style="${tdl};font-size:8px">en %</td><td colspan="${tic.length}" style="${td};font-size:8px;color:var(--text-dim)">ticket</td>${apres.length ? `<td colspan="${apres.length}" style="${td};${sep(tic.length)}font-size:8px;color:var(--text-dim)">hors ticket</td>` : ''}</tr>`
-        + `<tr><td style="${tdl}">n°</td>${all.map((o, i) => `<td style="${td};${sep(i)}${i >= tic.length ? 'color:var(--text-dim);' : ''}"><b>${o.n}</b></td>`).join('')}</tr>`
-        + `<tr><td style="${tdl}">modèle</td>${all.map((o, i) => `<td style="${td};${sep(i)}${sous(o) ? 'color:var(--green);font-weight:700;' : ''}">${pcz(o.mod)}</td>`).join('')}</tr>`
-        + (pubOk ? `<tr><td style="${tdl}">public</td>${all.map((o, i) => `<td style="${td};${sep(i)}color:var(--text-dim)">${pcz(o.pub)}</td>`).join('')}</tr>` : '')
+      // tout le tableau (avec les noms des lignes) défile au doigt ; la zone est exclue du changement d'onglet (no-swipe)
+      tGrille = `<div class="no-swipe" style="overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;padding:4px 0 0 8px"><table style="border-collapse:collapse;font-family:'Space Mono',monospace;font-size:9px">`
+        + `<tr><td style="${lab}"></td><td colspan="${tic.length}" style="${td};color:var(--text-dim)">ticket</td>${apres.length ? `<td colspan="${apres.length}" style="${td};${sep(tic.length)}color:var(--text-dim)">hors ticket</td>` : ''}</tr>`
+        + `<tr><td style="${lab}">n°</td>${all.map((o, i) => `<td style="${td};${sep(i)}${i >= tic.length ? 'color:var(--text-dim);' : ''}"><b>${o.n}</b></td>`).join('')}</tr>`
+        + `<tr><td style="${lab}">modèle</td>${all.map((o, i) => `<td style="${td};${sep(i)}${sous(o) ? 'color:var(--green);font-weight:700;' : ''}">${pcz(o.mod)}</td>`).join('')}</tr>`
+        + (pubOk ? `<tr><td style="${lab}">public</td>${all.map((o, i) => `<td style="${td};${sep(i)}color:var(--text-dim)">${pcz(o.pub)}</td>`).join('')}</tr>` : '')
         + `</table></div><div class="pp-q" style="padding:2px 0 0 8px;font-size:8px;line-height:1.4">modèle = chance de finir dans les 4 · public = part de chaque cheval chez les joueurs du Multi${pubOk ? ' · en vert : le public le joue au moins 20 % de moins que sa chance' : ''} · hors ticket = les 4 chevaux les plus forts du modèle qui ne sont pas dans le ticket</div>`;
     }
     const tHtml = !tk ? '' : `<div class="no-swipe" style="padding:5px 10px 4px;border-top:1px dashed var(--border)">`

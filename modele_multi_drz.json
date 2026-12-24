@@ -145,5 +145,16 @@
  "regle": {
   "seuil": 1.2,
   "top": 5
+ },
+ "ticket": {
+  "formules": {
+   "MULTI": 6,
+   "MMULTI": 5
+  },
+  "seuil": 1.2,
+  "valide": {
+   "MULTI": false,
+   "MMULTI": false
+  }
  }
 }

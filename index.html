@@ -5648,10 +5648,16 @@ function _mdzRendu(kFocus, V = 'mdz') {
       + `<div style="display:flex;gap:8px;align-items:baseline;font-size:11px;margin-top:2px"><span style="min-width:12px"></span><span style="flex:1;min-width:0;font-family:'Space Mono',monospace;font-size:10px;white-space:nowrap"><b>${tk.t.join(' - ')}</b></span>`
       + `<span style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:${tBon ? 'var(--green)' : 'var(--text-mid)'};white-space:nowrap">EV ${fmt2(tk.ev)}</span></div>`
       + `<div class="pp-q" style="padding-left:20px;font-size:9px">chance ${pc(tk.pt)} · rapport moyen si touché ≈ ${eur(3 * tk.ev / tk.pt)} pour 3 €</div>${tGrille}</div>`;
+    // classement du Conseil (même tri que l'onglet Conseil : note, puis proba), 10 premiers partants, en ligne
+    const ntC = E.nts[k], partC = new Set(Object.keys(en.inp.cit || {}).map(Number));
+    const rkC = ntC && ntC.chevaux ? ntC.chevaux.filter(h => h.numero != null && h.note_pmu != null && (!partC.size || partC.has(Number(h.numero))))
+      .sort((a, b) => (b.note_pmu !== a.note_pmu) ? b.note_pmu - a.note_pmu : (b.proba_pmu || 0) - (a.proba_pmu || 0)).slice(0, 10).map(h => Number(h.numero)) : [];
+    const cHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border);display:flex;flex-wrap:wrap;column-gap:8px;align-items:baseline"><span class="pp-q" style="font-size:9px">Conseil · ${rkC.length || 10} premiers</span>`
+      + `<span style="font-family:'Space Mono',monospace;font-size:11px;white-space:nowrap">${rkC.length ? `<b>${rkC.join('-')}</b>` : '<span class="pp-q" style="font-size:9px">indisponible</span>'}</span></div>`;
     const M = E.mas[k], maj = E.tmul[k] ? hhmm(E.tmul[k]) : '–';
     const info = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">${en.partants} partants · masse du ${typ} ${eur(en.T)} · gagnant ${eur(M.tot_g)} · répartition relevée à ${maj}${R.complet ? '' : ' · formules en 5-7 pas encore publiées'}${recharger}</div>`;
     cartes.push({ co, parti, html: `<div class="pp-card" id="${V}-${k}"${suivre ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:10px;color:${suivre ? 'var(--green)' : 'var(--text-dim)'}">${suivre ? 'À SUIVRE' : 'PASSER'}</span></div>`
-      + titre + `<div style="padding:2px 0 4px">${lignes.join('')}</div>${tHtml}${info}</div>` });
+      + titre + `<div style="padding:2px 0 4px">${lignes.join('')}</div>${tHtml}${cHtml}${info}</div>` });
   });
   const hk = x => /^\d\d:\d\d$/.test(x.co.heure || '') ? x.co.heure : '99:99';
   cartes.sort((a, b) => hk(a).localeCompare(hk(b)) || a.co.r - b.co.r || a.co.c - b.co.c); aJouer.sort((a, b) => hk(a).localeCompare(hk(b)));

@@ -314,7 +314,7 @@ input[readonly]{opacity:.5;cursor:default}
 #btn-haut{position:fixed;right:14px;bottom:calc(var(--safe-bot) + 88px);z-index:60;display:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--gold-lite);background:var(--bg3);color:var(--gold-lite);font-size:18px;line-height:1;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer}
 #btn-haut.show{display:flex}
 /* onglets Dr Z : tout le contenu agrandi d'un bloc (texte et espacements ensemble → mise en page inchangée) ; réglable 100 / 115 / 130 % */
-#drz-content,#drzcp-content,#drzcg-content,#drzres-content,#drztr-content,#mpl-content,#psp-content,#mdz-content{zoom:var(--drz-zoom,1.15)}
+#drz-content,#drzcp-content,#drzcg-content,#drzres-content,#drztr-content,#mpl-content,#psp-content,#mdz-content,#mdzp-content{zoom:var(--drz-zoom,1.15)}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.success{border-color:rgba(58,145,98,.5);color:#5fcd8a}
 #toast.error{border-color:rgba(140,58,58,.5);color:#e05c5c}
@@ -455,6 +455,7 @@ input[readonly]{opacity:.5;cursor:default}
     <button class="nav-btn" onclick="goTo('mpl')" id="tab-mpl"><span class="nav-icon">📍</span>Placé FR</button>
     <button class="nav-btn" onclick="goTo('psp')" id="tab-psp"><span class="nav-icon">🏇</span>Plat SP FR</button>
     <button class="nav-btn" onclick="goTo('mdz')" id="tab-mdz"><span class="nav-icon">🎰</span>Multi</button>
+    <button class="nav-btn" onclick="goTo('mdzp')" id="tab-mdzp"><span class="nav-icon">🐎</span>Multi plat</button>
     <button class="nav-toggle" id="nav-toggle" onclick="_navBascule()">▾ Autres onglets (24)</button>
     <button class="nav-btn nav-extra" onclick="_navReplier();goTo('drztr')" id="tab-drztr"><span class="nav-icon">🔺</span>Dr Z Trio</button>
     <button class="nav-btn nav-extra" onclick="_navReplier();goTo('marche')" id="tab-marche"><span class="nav-icon">📈</span>Marché cotes</button>
@@ -718,7 +719,19 @@ input[readonly]{opacity:.5;cursor:default}
           <div class="empty-icon">🎰</div>
           Multi<br>
           <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">Dr Z du Multi · combinaisons à rendement estimé ≥ 1,2 (suivi sur le papier)</small>
-          <button class="btn full" onclick="mdzCharge=false;chargerMdz(true)" style="margin-top:16px;font-size:11px">Charger Multi →</button>
+          <button class="btn full" onclick="_mdzV.mdz.ok=false;chargerMdz(true,'mdz')" style="margin-top:16px;font-size:11px">Charger Multi →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MULTI PLAT (le même onglet Multi, courses de plat seulement, 25/12/2026) -->
+    <div class="screen" id="screen-mdzp">
+      <div id="mdzp-content">
+        <div class="empty">
+          <div class="empty-icon">🐎</div>
+          Multi plat<br>
+          <small style="font-size:9px;color:var(--text-dim);font-family:'Space Mono',monospace;line-height:2">L'onglet Multi, courses de plat seulement (suivi sur le papier)</small>
+          <button class="btn full" onclick="_mdzV.mdzp.ok=false;chargerMdz(true,'mdzp')" style="margin-top:16px;font-size:11px">Charger Multi plat →</button>
         </div>
       </div>
     </div>
@@ -1093,7 +1106,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ── Navigation ──
 // bouton « ⬆ » flottant (onglets Dr Z) : visible dès qu'on a descendu de plus de 400 px
-const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg', 'drzres', 'drztr', 'mpl', 'psp', 'mdz'];
+const _ECRANS_HAUT = ['drz', 'drzcp', 'drzcg', 'drzres', 'drztr', 'mpl', 'psp', 'mdz', 'mdzp'];
 function _majBtnHaut() { const b = document.getElementById('btn-haut'); if (b) b.classList.toggle('show', _ECRANS_HAUT.includes(typeof currentScreen !== 'undefined' ? currentScreen : '') && window.scrollY > 400); }
 window.addEventListener('scroll', _majBtnHaut, { passive: true });
 function goTo(screen) {
@@ -1126,7 +1139,8 @@ function goTo(screen) {
   if (screen === 'drztr') { chargerDrztr(); }
   if (screen === 'mpl') { chargerMpl(); }
   if (screen === 'psp') { chargerPsp(); }
-  if (screen === 'mdz') { chargerMdz(); }
+  if (screen === 'mdz') { chargerMdz(false, 'mdz'); }
+  if (screen === 'mdzp') { chargerMdz(false, 'mdzp'); }
 }
 function setBadge(show) { document.getElementById('badge-stats').classList.toggle('show', show && currentScreen !== 'stats'); }
 
@@ -5417,7 +5431,8 @@ function mdzTickets(out, Mod, net, N) {
 // Testé sur les mises FINALES (9 213 courses) : « toutes celles ≥ 1,2 » +9 % puis +2 % sur les deux moitiés, +73 % à l'aveugle (28 touchées).
 // Pas encore vérifié avec les mises à 0–10 min du départ : l'enregistreur du serveur relève désormais la répartition du Multi pour le mesurer.
 const MDZ_FICHIER = 'modele_multi_drz.json';
-let mdzCharge = false, mdzEtat = null, _mdzMod = null, _mdzModErr = '', _mdzPlace = null;
+const _mdzV = { mdz: { E: null, ok: false }, mdzp: { E: null, ok: false } };   // vue « mdz » : toutes les courses · « mdzp » : plat seul (onglet Multi plat, 25/12)
+let _mdzMod = null, _mdzModErr = '', _mdzPlace = null;
 async function _mdzModele() {
   if (_mdzMod) return _mdzMod;
   try {
@@ -5513,10 +5528,10 @@ function _mdzEntree(E, co, Mod) {
                   partants: parts.length, pro, X, cp: part(M.cp_mises, M.cp_total), tr: part(M.tr_mises, M.tr_total),
                   disc: co.disc, france: !co.etr, pari: mu.pari }, T, pari: mu.pari, partants: parts.length };
 }
-async function chargerMdz(force) {
-  if (mdzCharge && !force) return;
-  const inp = document.getElementById('mdz-date'), dSel = inp && inp.value;
-  const el = document.getElementById('mdz-content');
+async function chargerMdz(force, V = 'mdz') {
+  if (_mdzV[V].ok && !force) return;
+  const inp = document.getElementById(V + '-date'), dSel = inp && inp.value;
+  const el = document.getElementById(V + '-content');
   el.innerHTML = '<div class="loading-block"><div class="spinner spinner-gold"></div><span>Chargement Multi…</span></div>';
   const d0 = dSel ? new Date(dSel + 'T12:00:00') : new Date(), pad = n => String(n).padStart(2, '0');
   const dateStr = pad(d0.getDate()) + pad(d0.getMonth() + 1) + d0.getFullYear(), dateIso = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());
@@ -5526,7 +5541,7 @@ async function chargerMdz(force) {
     await _mdzModPlace();
     const resp = await fetch(`${API_URL_PRIMARY}/programme?date=${dateStr}`, { signal: AbortSignal.timeout(30000) });
     if (!resp.ok) throw new Error('Programme indisponible');
-    const tous = ((await resp.json()).courses || []).map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, disc: _mdzDisc(c.disc), etr: _pEtr(c.pays), pays: c.pays })).filter(c => c.disc);
+    const tous = ((await resp.json()).courses || []).map(c => ({ r: c.r_num, c: c.c_num, lieu: c.lieu, heure: c.heure, disc: _mdzDisc(c.disc), etr: _pEtr(c.pays), pays: c.pays })).filter(c => c.disc && (V !== 'mdzp' || c.disc === 'PLAT'));
     const E = { dateStr, dateIso, courses: [], mul: {}, nts: {}, mas: {}, res: {}, tmas: {}, tmul: {}, tprog: Date.now() };
     let vus = 0;
     const upd = (txt, a, b) => { const pct = b ? Math.round(a / b * 100) : 100; el.innerHTML = `<div class="dash-progress">${txt} ${a}/${b} (${pct}%)<div class="dash-progress-bar"><div class="dash-progress-fill" style="width:${pct}%"></div></div></div>`; };
@@ -5546,33 +5561,33 @@ async function chargerMdz(force) {
       const M = await _drzGetMasses(dateStr, co.r, co.c); if (M) { E.mas[k] = M; E.tmas[k] = Date.now(); }
       n++; upd('Chargement des courses Multi…', n, E.courses.length);
     }));
-    mdzEtat = E; mdzCharge = true;
-    _mdzRendu();
+    _mdzV[V].E = E; _mdzV[V].ok = true;
+    _mdzRendu(null, V);
   } catch (e) {
-    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="mdzCharge=false;chargerMdz(true)" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="_mdzV['${V}'].ok=false;chargerMdz(true,'${V}')" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }
 }
-async function _mdzMaj(k, btn) {
-  const E = mdzEtat; if (!E) return;
+async function _mdzMaj(k, btn, V = 'mdz') {
+  const E = _mdzV[V].E; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   const [r, c] = k.split('-');
   const [M, mu] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _mdzGetMulti0(E.dateStr, r, c)]);
   if (M) { E.mas[k] = M; E.tmas[k] = Date.now(); }
   if (mu && mu.ok) { E.mul[k] = mu; E.tmul[k] = Date.now(); }
-  _mdzRendu(k);
+  _mdzRendu(k, V);
 }
-async function _mdzMajToutes(btn) {
-  const E = mdzEtat; if (!E) return;
+async function _mdzMajToutes(btn, V = 'mdz') {
+  const E = _mdzV[V].E; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Actualisation…'; }
   for (let i = 0; i < E.courses.length; i += 3) await Promise.all(E.courses.slice(i, i + 3).map(async co => {
     const k = `${co.r}-${co.c}`, [M, mu] = await Promise.all([_drzGetMasses(E.dateStr, co.r, co.c), _mdzGetMulti0(E.dateStr, co.r, co.c)]);
     if (M) { E.mas[k] = M; E.tmas[k] = Date.now(); } if (mu && mu.ok) { E.mul[k] = mu; E.tmul[k] = Date.now(); }
   }));
-  _mdzRendu();
+  _mdzRendu(null, V);
 }
-function _mdzRendu(kFocus) {
-  const E = mdzEtat, Mod = _mdzMod, el = document.getElementById('mdz-content'); if (!E || !Mod || !el) return;
-  const c0 = kFocus && document.getElementById('mdz-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
+function _mdzRendu(kFocus, V = 'mdz') {
+  const E = _mdzV[V].E, Mod = _mdzMod, el = document.getElementById(V + '-content'); if (!E || !Mod || !el) return;
+  const c0 = kFocus && document.getElementById(V + '-' + kFocus), avant = c0 && c0.getBoundingClientRect ? c0.getBoundingClientRect().top : null, y0 = window.scrollY;
   const ouverts = new Set([...el.querySelectorAll('details[open]')].map(d => d.id).filter(Boolean));
   const btnMaj = "background:var(--gold-dim);border:1px solid var(--gold-lite);color:var(--gold-lite);border-radius:4px;padding:4px 10px;font-family:'Space Mono',monospace;font-size:10px;font-weight:700;cursor:pointer";
   const btnP = 'background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:4px;padding:3px 8px;font-family:\'Space Mono\',monospace;font-size:8px;cursor:pointer';
@@ -5588,8 +5603,8 @@ function _mdzRendu(kFocus) {
     if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number); tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
     const mu = E.mul[k], typ = mu && mu.pari === 'MMULTI' ? 'Mini Multi' : 'Multi';
     const head = `<span class="pp-card-c">R${co.r}C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px;font-variant-numeric:tabular-nums">${co.lieu || ''} · ${typ} · ${co.disc.toLowerCase()}${co.etr ? ' étranger' : ''}${dep}</span>`;
-    const recharger = `<button onclick="_mdzMaj('${k}',this)" style="${btnP};margin-left:auto">↺ mises</button>`;
-    const passer = msg => cartes.push({ co, parti, html: `<div class="pp-card" id="mdz-${k}"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px;font-size:10px;display:flex;gap:6px;align-items:center">${msg}${recharger}</div></div>` });
+    const recharger = `<button onclick="_mdzMaj('${k}',this,'${V}')" style="${btnP};margin-left:auto">↺ mises</button>`;
+    const passer = msg => cartes.push({ co, parti, html: `<div class="pp-card" id="${V}-${k}"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px;font-size:10px;display:flex;gap:6px;align-items:center">${msg}${recharger}</div></div>` });
     const en = _mdzEntree(E, co, Mod);
     if (en.err) return passer(en.err);
     let R = null, out = [], tks = [];
@@ -5635,26 +5650,26 @@ function _mdzRendu(kFocus) {
       + `<div class="pp-q" style="padding-left:20px;font-size:9px">chance ${pc(tk.pt)} · rapport moyen si touché ≈ ${eur(3 * tk.ev / tk.pt)} pour 3 €</div>${tGrille}</div>`;
     const M = E.mas[k], maj = E.tmul[k] ? hhmm(E.tmul[k]) : '–';
     const info = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">${en.partants} partants · masse du ${typ} ${eur(en.T)} · gagnant ${eur(M.tot_g)} · répartition relevée à ${maj}${R.complet ? '' : ' · formules en 5-7 pas encore publiées'}${recharger}</div>`;
-    cartes.push({ co, parti, html: `<div class="pp-card" id="mdz-${k}"${suivre ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:10px;color:${suivre ? 'var(--green)' : 'var(--text-dim)'}">${suivre ? 'À SUIVRE' : 'PASSER'}</span></div>`
+    cartes.push({ co, parti, html: `<div class="pp-card" id="${V}-${k}"${suivre ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:10px;color:${suivre ? 'var(--green)' : 'var(--text-dim)'}">${suivre ? 'À SUIVRE' : 'PASSER'}</span></div>`
       + titre + `<div style="padding:2px 0 4px">${lignes.join('')}</div>${tHtml}${info}</div>` });
   });
   const hk = x => /^\d\d:\d\d$/.test(x.co.heure || '') ? x.co.heure : '99:99';
   cartes.sort((a, b) => hk(a).localeCompare(hk(b)) || a.co.r - b.co.r || a.co.c - b.co.c); aJouer.sort((a, b) => hk(a).localeCompare(hk(b)));
   const av = cartes.filter(x => !x.parti), pa = cartes.filter(x => x.parti);
-  const body = av.map(x => x.html).join('') + (pa.length ? `<details id="mdz-parties" class="pp-reu"${ouverts.has('mdz-parties') ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">✓</span><span class="pp-reu-l">Courses déjà parties</span><span class="pp-reu-c">${pa.length}</span></summary>${pa.map(x => x.html).join('')}</details>` : '');
-  const resume = `<details id="mdz-resume" style="border-bottom:1px solid var(--border);background:var(--bg2)"${ouverts.has('mdz-resume') || !ouverts.size ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À SUIVRE (${aJouer.length}) · à regarder entre 10 min et le départ · suivi sur le papier</summary><div style="padding:4px 14px 10px">`
-    + (aJouer.length ? aJouer.map(f => `<div style="font-size:11px;padding:3px 0"><a href="#mdz-${f.k}" style="color:inherit;text-decoration:none"><span class="pp-q">R${f.co.r}C${f.co.c} ${f.co.heure || ''} ${f.co.lieu || ''}</span>${f.n ? ` · en 4 : <b>${f.n}</b> combinaison${f.n > 1 ? 's' : ''} (${eur(3 * f.n)}) · meilleure <b>${f.best.q.join('-')}</b> (EV ${fmt2(f.best.ev)})` : ''}${f.tk ? ` · en ${f.Nt} : <b>${f.tk.t.join('-')}</b> (EV ${fmt2(f.tk.ev)})` : ''}</a></div>`).join('') : '<div class="pp-q" style="font-size:10px">aucune course à venir ne passe le seuil pour l\'instant (les mises bougent jusqu\'au départ : actualise près du départ)</div>')
+  const body = av.map(x => x.html).join('') + (pa.length ? `<details id="${V}-parties" class="pp-reu"${ouverts.has(V + '-parties') ? ' open' : ''}><summary class="pp-reu-h" style="cursor:pointer;list-style:none"><span class="pp-reu-n">✓</span><span class="pp-reu-l">Courses déjà parties</span><span class="pp-reu-c">${pa.length}</span></summary>${pa.map(x => x.html).join('')}</details>` : '');
+  const resume = `<details id="${V}-resume" style="border-bottom:1px solid var(--border);background:var(--bg2)"${ouverts.has(V + '-resume') || !ouverts.size ? ' open' : ''}><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:9px;color:var(--green)">À SUIVRE (${aJouer.length}) · à regarder entre 10 min et le départ · suivi sur le papier</summary><div style="padding:4px 14px 10px">`
+    + (aJouer.length ? aJouer.map(f => `<div style="font-size:11px;padding:3px 0"><a href="#${V}-${f.k}" style="color:inherit;text-decoration:none"><span class="pp-q">R${f.co.r}C${f.co.c} ${f.co.heure || ''} ${f.co.lieu || ''}</span>${f.n ? ` · en 4 : <b>${f.n}</b> combinaison${f.n > 1 ? 's' : ''} (${eur(3 * f.n)}) · meilleure <b>${f.best.q.join('-')}</b> (EV ${fmt2(f.best.ev)})` : ''}${f.tk ? ` · en ${f.Nt} : <b>${f.tk.t.join('-')}</b> (EV ${fmt2(f.tk.ev)})` : ''}</a></div>`).join('') : '<div class="pp-q" style="font-size:10px">aucune course à venir ne passe le seuil pour l\'instant (les mises bougent jusqu\'au départ : actualise près du départ)</div>')
     + '</div></details>';
-  const hdr = `<div class="dash-refresh"><span>🎰 Multi · suivi sur le papier · ${E.courses.length} courses avec un Multi</span><span><input type="date" id="mdz-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){mdzCharge=false;chargerMdz(true)}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:9px;padding:2px 4px;border-radius:4px"> <button class="drz-taille" onclick="_drzTaille()" style="${btnP}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
-  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">👁️ <b>Suivi sur le papier : pas encore de vrai jeu.</b> Règle figée le 24/12 : jouer en Multi en 4 (3 € la combinaison) les combinaisons à rendement estimé ≥ ${fmt2(seuil)}. Sur les mises de la clôture, elle a fait +9 % puis +2 % sur les deux moitiés et +73 % à l'aveugle, mais seulement 28 combinaisons touchées à l'aveugle, et jamais avec les mises de 0 à 10 min du départ. Le serveur relève maintenant la répartition du Multi : on saura bientôt ce qu'elle vaut à l'heure où tu joues.</div>`;
+  const hdr = `<div class="dash-refresh"><span>${V === 'mdzp' ? '🐎 Multi plat' : '🎰 Multi'} · suivi sur le papier · ${E.courses.length} courses ${V === 'mdzp' ? 'de plat ' : ''}avec un Multi</span><span><input type="date" id="${V}-date" value="${E.dateIso}" onblur="if(this.value&&this.value!==this.defaultValue){_mdzV['${V}'].ok=false;chargerMdz(true,'${V}')}" onkeydown="if(event.key==='Enter'){this.blur()}" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);font-family:'Space Mono',monospace;font-size:9px;padding:2px 4px;border-radius:4px"> <button class="drz-taille" onclick="_drzTaille()" style="${btnP}">Aa ${Math.round(drzZoom * 100)} %</button></span></div>`;
+  const bandeau = `<div style="padding:8px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.6">👁️ <b>Suivi sur le papier : pas encore de vrai jeu.</b> Règle figée le 24/12 : jouer en Multi en 4 (3 € la combinaison) les combinaisons à rendement estimé ≥ ${fmt2(seuil)}. Sur les mises de la clôture, elle a fait +9 % puis +2 % sur les deux moitiés et +73 % à l'aveugle, mais seulement 28 combinaisons touchées à l'aveugle, et jamais avec les mises de 0 à 10 min du départ. Le serveur relève maintenant la répartition du Multi : on saura bientôt ce qu'elle vaut à l'heure où tu joues.${V === 'mdzp' ? "<br>🐎 <b>En plat seul, rien n'est prouvé</b> : sur les mises de la clôture, cette règle a fait +46 % puis −24 % en plat France (pas encore assez de courses pour le test à l'aveugle) et −17 % puis −44 % en plat étranger (+154 % à l'aveugle, mais 18 combinaisons touchées seulement)." : ''}</div>`;
   const info = `<b>Ce que calcule l'onglet</b> : pour chaque course avec un Multi (14 partants et plus) ou un Mini Multi (10 à 13), la <b>chance de chaque cheval</b> de finir dans les 4 (cote du gagnant et du placé, répartition des enjeux du Multi, dernière course, Conseil, ELO en plat, pronostic du PMU, et en attelé France le modèle placé et le cheval « à risque »), puis la <b>chance de chaque combinaison</b> de 4 parmi les 12 plus forts, son <b>rapport probable</b> (d'après ce que le public du Multi, du Trio et du couplé a misé, ta mise de 3 € comptée) et le <b>rendement estimé</b> = chance × rapport.<br><br>`
     + `<b>EV ${fmt2(seuil)}</b> = ${fmt2(seuil)} € rendus en moyenne pour 1 € joué, selon le modèle. ★ = les ${top} meilleures de la course. Le rapport affiché est une estimation : l'erreur typique va de la moitié au double.<br><br>`
     + `<b>Multi en 6 / Mini Multi en 5</b> (en bas de chaque carte) : un seul ticket de 3 € avec les 6 chevaux (5 en Mini Multi) dont le ticket a le meilleur rendement estimé. Il gagne si les 4 premiers sont parmi eux, dans n'importe quel ordre ; il rapporte 15 fois moins qu'un Multi en 4 (5 fois moins en Mini Multi en 5), mais il est touché bien plus souvent. Tant que le test (multi_drz.py, partie 6) ne l'a pas validé, il est affiché pour info.<br><br>`
     + `<b>Les mises bougent jusqu'au départ</b> : appuie sur ↺ mises juste avant de regarder une course. Modèle : ${Mod.periode || ''} (${(Mod.courses || 0).toLocaleString('fr-FR')} courses).`;
   el.innerHTML = hdr + bandeau + `<details style="border-bottom:1px solid var(--border);background:var(--bg2)"><summary style="cursor:pointer;padding:9px 14px;font-family:'Space Mono',monospace;font-size:10px;color:var(--gold-lite)">ℹ️ Ce que montre l'onglet</summary><div class="pp-h-sub" style="padding:6px 14px 10px;font-size:10px;line-height:1.6">${info}</div></details>`
-    + resume + `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex"><button onclick="_mdzMajToutes(this)" style="${btnMaj};margin-left:auto">↺ Actualiser les mises de toutes les courses</button></div>`
-    + (body || `<div class="empty"><div class="empty-icon">🎰</div>Aucune course avec un Multi ce jour-là</div>`);
-  const c = kFocus && document.getElementById('mdz-' + kFocus);
+    + resume + `<div style="padding:6px 14px;border-bottom:1px solid var(--border);display:flex"><button onclick="_mdzMajToutes(this,'${V}')" style="${btnMaj};margin-left:auto">↺ Actualiser les mises de toutes les courses</button></div>`
+    + (body || `<div class="empty"><div class="empty-icon">🎰</div>Aucune course ${V === 'mdzp' ? 'de plat ' : ''}avec un Multi ce jour-là</div>`);
+  const c = kFocus && document.getElementById(V + '-' + kFocus);
   if (c) { const d = c.closest('details'); if (d) d.open = true; if (avant != null) window.scrollBy(0, c.getBoundingClientRect().top - avant); }
   else window.scrollTo(0, y0);
 }

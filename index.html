@@ -5495,11 +5495,11 @@ function _mdzEntree(E, co, Mod) {
   const pro = mu.pronostic || {};
   if (Object.keys(pro).length) parts.forEach(n => { const e = pro[n]; X[n][fi('presse_top3')] = e && e[0] != null && Number(e[0]) <= 3 ? 1 : 0; });
   // ELO plat (onglet ELO PLAT) : top 3 ; un cheval sans valeur est placé au rang de sa cote (comme à l'apprentissage)
-  const data = E.res[k];
+  const data = E.res[k]; let eloV = null;     // valeurs ELO (pour le classement affiché dans l'onglet Multi plat)
   if (co.disc === 'PLAT' && data && data.chevaux && PP_VAL && PP_VAL.chevaux) {
     try {
       data._dateRef = E.dateIso; const ev = platPlusEvaluer(data); _ppAttacherValeurs(ev, data);
-      const vE = {}; ev.filter(e => e.val).forEach(e => { vE[Number(e.numero)] = e.val.v; });
+      const vE = {}; ev.filter(e => e.val).forEach(e => { vE[Number(e.numero)] = e.val.v; }); eloV = vE;
       const oc = Object.keys(M.mises_g || {}).map(Number).filter(n => Number(M.mises_g[n]) > 0 && cit[n] != null).sort((a, b) => (M.mises_g[b] - M.mises_g[a]) || (a - b));
       if (oc.filter(n => vE[n] != null).length >= 0.7 * oc.length) {
         const oe = Object.keys(vE).map(Number).filter(n => cit[n] != null).sort((a, b) => (vE[b] - vE[a]) || (a - b));
@@ -5526,7 +5526,7 @@ function _mdzEntree(E, co, Mod) {
   const T = Object.values(cit).reduce((a, b) => a + b, 0) / 4;
   return { inp: { masses: { tot_g: Number(M.tot_g), tot_p: Number(M.tot_p), mises_g: M.mises_g || {}, mises_p: M.mises_p || {} }, cit, nform: forms.size, np,
                   partants: parts.length, pro, X, cp: part(M.cp_mises, M.cp_total), tr: part(M.tr_mises, M.tr_total),
-                  disc: co.disc, france: !co.etr, pari: mu.pari }, T, pari: mu.pari, partants: parts.length };
+                  disc: co.disc, france: !co.etr, pari: mu.pari }, T, pari: mu.pari, partants: parts.length, eloV };
 }
 async function chargerMdz(force, V = 'mdz') {
   if (_mdzV[V].ok && !force) return;
@@ -5652,8 +5652,13 @@ function _mdzRendu(kFocus, V = 'mdz') {
     const ntC = E.nts[k], partC = new Set(Object.keys(en.inp.cit || {}).map(Number));
     const rkC = ntC && ntC.chevaux ? ntC.chevaux.filter(h => h.numero != null && h.note_pmu != null && (!partC.size || partC.has(Number(h.numero))))
       .sort((a, b) => (b.note_pmu !== a.note_pmu) ? b.note_pmu - a.note_pmu : (b.proba_pmu || 0) - (a.proba_pmu || 0)).slice(0, 10).map(h => Number(h.numero)) : [];
-    const cHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border);display:flex;flex-wrap:wrap;column-gap:8px;align-items:baseline"><span class="pp-q" style="font-size:9px">Conseil · ${rkC.length || 10} premiers</span>`
+    let cHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border);display:flex;flex-wrap:wrap;column-gap:8px;align-items:baseline"><span class="pp-q" style="font-size:9px">Conseil · ${rkC.length || 10} premiers</span>`
       + `<span style="font-family:'Space Mono',monospace;font-size:11px;white-space:nowrap">${rkC.length ? `<b>${rkC.join('-')}</b>` : '<span class="pp-q" style="font-size:9px">indisponible</span>'}</span></div>`;
+    if (V === 'mdzp' && !co.etr) {     // onglet Multi plat, courses françaises : classement ELO (même tri que l'onglet ELO PLAT) avec la valeur, à la place du Conseil
+      const vE = en.eloV || {}, pE = [...partC].filter(n => vE[n] != null).sort((a, b) => (vE[b] - vE[a]) || (a - b)), sansE = [...partC].filter(n => vE[n] == null).length;
+      cHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">ELO · ${pE.length ? `${Math.min(10, pE.length)} premiers (valeur)${sansE ? ` · ${sansE} partant${sansE > 1 ? 's' : ''} sans valeur ELO` : ''}` : 'indisponible'}</span>`
+        + (pE.length ? `<div style="font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;margin-top:1px">${pE.slice(0, 10).map(n => `<span style="white-space:nowrap"><b>${n}</b> <span style="color:var(--text-dim)">(${_ppV(vE[n])})</span></span>`).join('<span style="color:var(--text-dim)"> - </span>')}</div>` : '') + `</div>`;
+    }
     const M = E.mas[k], maj = E.tmul[k] ? hhmm(E.tmul[k]) : '–';
     const info = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">${en.partants} partants · masse du ${typ} ${eur(en.T)} · gagnant ${eur(M.tot_g)} · répartition relevée à ${maj}${R.complet ? '' : ' · formules en 5-7 pas encore publiées'}${recharger}</div>`;
     cartes.push({ co, parti, html: `<div class="pp-card" id="${V}-${k}"${suivre ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:10px;color:${suivre ? 'var(--green)' : 'var(--text-dim)'}">${suivre ? 'À SUIVRE' : 'PASSER'}</span></div>`

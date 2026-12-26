@@ -5567,11 +5567,22 @@ async function chargerMdz(force, V = 'mdz') {
     el.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>${e.message}<br><button class="btn secondary" onclick="_mdzV['${V}'].ok=false;chargerMdz(true,'${V}')" style="margin-top:12px;font-size:11px">Réessayer</button></div>`;
   }
 }
+// horaires : le programme est relu à chaque actualisation des mises (au plus une fois toutes les 30 s) pour suivre les départs décalés (comme les autres onglets)
+async function _mdzMajProgramme(E) {
+  if (!E || Date.now() - (E.tprog || 0) < 30000) return;
+  try {
+    const r = await fetch(`${API_URL_PRIMARY}/programme?date=${E.dateStr}`, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+    if (!r.ok) return;
+    const H = {}; ((await r.json()).courses || []).forEach(c => { H[`${c.r_num}-${c.c_num}`] = c.heure; });
+    E.courses.forEach(co => { const h = H[`${co.r}-${co.c}`]; if (h && /^\d\d:\d\d$/.test(h) && h !== co.heure) { co.heurePrevue = co.heurePrevue || co.heure; co.heure = h; } });
+    E.tprog = Date.now();
+  } catch (e) {}
+}
 async function _mdzMaj(k, btn, V = 'mdz') {
   const E = _mdzV[V].E; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   const [r, c] = k.split('-');
-  const [M, mu] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _mdzGetMulti0(E.dateStr, r, c)]);
+  const [M, mu] = await Promise.all([_drzGetMasses(E.dateStr, r, c), _mdzGetMulti0(E.dateStr, r, c), _mdzMajProgramme(E)]);
   if (M) { E.mas[k] = M; E.tmas[k] = Date.now(); }
   if (mu && mu.ok) { E.mul[k] = mu; E.tmul[k] = Date.now(); }
   _mdzRendu(k, V);
@@ -5579,6 +5590,7 @@ async function _mdzMaj(k, btn, V = 'mdz') {
 async function _mdzMajToutes(btn, V = 'mdz') {
   const E = _mdzV[V].E; if (!E) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Actualisation…'; }
+  await _mdzMajProgramme(E);
   for (let i = 0; i < E.courses.length; i += 3) await Promise.all(E.courses.slice(i, i + 3).map(async co => {
     const k = `${co.r}-${co.c}`, [M, mu] = await Promise.all([_drzGetMasses(E.dateStr, co.r, co.c), _mdzGetMulti0(E.dateStr, co.r, co.c)]);
     if (M) { E.mas[k] = M; E.tmas[k] = Date.now(); } if (mu && mu.ok) { E.mul[k] = mu; E.tmul[k] = Date.now(); }
@@ -5602,7 +5614,8 @@ function _mdzRendu(kFocus, V = 'mdz') {
     let tD = null, dep = '', parti = false;
     if (auj && /^\d\d:\d\d$/.test(co.heure || '')) { const [hh, mm] = co.heure.split(':').map(Number); tD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm).getTime(); parti = tD <= now.getTime(); dep = ` · <span class="drz-dep" data-t="${tD}" style="${_drzDepCouleur(tD)}">${_drzDepTxt(tD)}</span>`; }
     const mu = E.mul[k], typ = mu && mu.pari === 'MMULTI' ? 'Mini Multi' : 'Multi';
-    const head = `<span class="pp-card-c">R${co.r}C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px;font-variant-numeric:tabular-nums">${co.lieu || ''} · ${typ} · ${co.disc.toLowerCase()}${co.etr ? ' étranger' : ''}${dep}</span>`;
+    const dec = co.heurePrevue && co.heurePrevue !== co.heure ? ` <span style="color:var(--gold-lite)">(décalée, prévue ${co.heurePrevue})</span>` : '';
+    const head = `<span class="pp-card-c">R${co.r}C${co.c}</span><span class="pp-card-h">${co.heure || ''}</span><span class="pp-q" style="font-size:10px;font-variant-numeric:tabular-nums">${co.lieu || ''} · ${typ} · ${co.disc.toLowerCase()}${co.etr ? ' étranger' : ''}${dep}${dec}</span>`;
     const recharger = `<button onclick="_mdzMaj('${k}',this,'${V}')" style="${btnP};margin-left:auto">↺ mises</button>`;
     const passer = msg => cartes.push({ co, parti, html: `<div class="pp-card" id="${V}-${k}"><div class="pp-card-top">${head}</div><div class="pp-q" style="margin-top:6px;font-size:10px;display:flex;gap:6px;align-items:center">${msg}${recharger}</div></div>` });
     const en = _mdzEntree(E, co, Mod);

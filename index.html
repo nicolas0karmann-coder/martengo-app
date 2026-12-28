@@ -5567,6 +5567,7 @@ async function chargerMdz(force, V = 'mdz') {
       vus++; upd('Recherche des courses avec un Multi…', vus, tous.length);
     }));
     if (E.courses.some(co => co.disc === 'PLAT')) await chargerValeursPP();
+    const _pe = E.courses.filter(co => co.disc === 'PLAT' && co.etr).map(co => co.pays); if (_pe.length) await chargerPaysModeles(_pe);   // valeurs du plat à l'étranger (HKG, CHL, URY)
     let n = 0;
     for (let i = 0; i < E.courses.length; i += 2) await Promise.all(E.courses.slice(i, i + 2).map(async co => {
       const k = `${co.r}-${co.c}`, q = `date=${dateStr}&reunion=${co.r}&course=${co.c}`;
@@ -5680,6 +5681,17 @@ function _mdzRendu(kFocus, V = 'mdz') {
     const ntC = E.nts[k], partC = new Set(Object.keys(en.inp.cit || {}).map(Number));
     const rkC = ntC && ntC.chevaux ? ntC.chevaux.filter(h => h.numero != null && h.note_pmu != null && (!partC.size || partC.has(Number(h.numero))))
       .sort((a, b) => (b.note_pmu !== a.note_pmu) ? b.note_pmu - a.note_pmu : (b.proba_pmu || 0) - (a.proba_pmu || 0)).slice(0, 10).map(h => Number(h.numero)) : [];
+    // onglet Multi plat étranger, courses de plus de 12 partants : valeur des chevaux avec le modèle propre au pays (comme l'onglet ELO PLAT) — affichage seulement (28/12)
+    let valHtml = '';
+    if (V === 'mdzpe' && co.etr && co.disc === 'PLAT' && (en.partants || 0) > 12) {
+      const mpV = PP_PAYS[co.pays], dataV = E.res[k]; let vP = null;
+      if (mpV && mpV.V && dataV && dataV.chevaux) {
+        try { dataV._dateRef = E.dateIso; const evV = platPlusEvaluer(dataV); _ppAttacherValeurs(evV, dataV, mpV.V); vP = {}; evV.filter(e => e.val).forEach(e => { vP[Number(e.numero)] = e.val.v; }); } catch (e) { vP = null; }
+      }
+      const pV = vP ? [...partC].filter(n => vP[n] != null).sort((a, b) => (vP[b] - vP[a]) || (a - b)) : [], sansV = vP ? [...partC].filter(n => vP[n] == null).length : 0;
+      valHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">Valeur (${co.pays || 'étranger'}) · ${!mpV ? `pas de modèle pour ce pays (seulement ${PAYS_MODELES.join(', ')})` : pV.length ? `${Math.min(10, pV.length)} premiers (valeur)${sansV ? ` · ${sansV} partant${sansV > 1 ? 's' : ''} sans valeur` : ''}` : 'indisponible'}</span>`
+        + (pV.length ? `<div style="font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;margin-top:1px">${pV.slice(0, 10).map(n => `<span style="white-space:nowrap"><b>${n}</b> <span style="color:var(--text-dim)">(${_ppV(vP[n])})</span></span>`).join('<span style="color:var(--text-dim)"> - </span>')}</div>` : '') + `</div>`;
+    }
     // les 6 plus verts parmi les 8 plus hauts « modèle », dans l'ordre (modèle ÷ public), comme la partie 8 de multi_drz.py (28/12)
     let vHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">Verts · indisponible (pas de répartition du Multi)</span></div>`;
     try {
@@ -5701,7 +5713,7 @@ function _mdzRendu(kFocus, V = 'mdz') {
     const M = E.mas[k], maj = E.tmul[k] ? hhmm(E.tmul[k]) : '–';
     const info = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">${en.partants} partants · masse du ${typ} ${eur(en.T)} · gagnant ${eur(M.tot_g)} · répartition relevée à ${maj}${R.complet ? '' : ' · formules en 5-7 pas encore publiées'}${recharger}</div>`;
     cartes.push({ co, parti, html: `<div class="pp-card" id="${V}-${k}"${suivre ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:10px;color:${suivre ? 'var(--green)' : 'var(--text-dim)'}">${suivre ? 'À SUIVRE' : 'PASSER'}</span></div>`
-      + titre + `<div style="padding:2px 0 4px">${lignes.join('')}</div>${tHtml}${vHtml}${cHtml}${info}</div>` });
+      + titre + `<div style="padding:2px 0 4px">${lignes.join('')}</div>${tHtml}${vHtml}${valHtml}${cHtml}${info}</div>` });
   });
   const hk = x => /^\d\d:\d\d$/.test(x.co.heure || '') ? x.co.heure : '99:99';
   cartes.sort((a, b) => hk(a).localeCompare(hk(b)) || a.co.r - b.co.r || a.co.c - b.co.c); aJouer.sort((a, b) => hk(a).localeCompare(hk(b)));

@@ -5692,15 +5692,17 @@ function _mdzRendu(kFocus, V = 'mdz') {
       valHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">Valeur (${co.pays || 'étranger'}) · ${!mpV ? `pas de modèle pour ce pays (seulement ${PAYS_MODELES.join(', ')})` : pV.length ? `${Math.min(10, pV.length)} premiers (valeur)${sansV ? ` · ${sansV} partant${sansV > 1 ? 's' : ''} sans valeur` : ''}` : 'indisponible'}</span>`
         + (pV.length ? `<div style="font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;margin-top:1px">${pV.slice(0, 10).map(n => `<span style="white-space:nowrap"><b>${n}</b> <span style="color:var(--text-dim)">(${_ppV(vP[n])})</span></span>`).join('<span style="color:var(--text-dim)"> - </span>')}</div>` : '') + `</div>`;
     }
-    // les 6 plus verts parmi les 8 plus hauts « modèle », dans l'ordre (modèle ÷ public), comme la partie 8 de multi_drz.py (28/12)
+    // les 6 plus verts parmi les 10 plus hauts « modèle », dans l'ordre (modèle ÷ public), comme les parties 8-9 de multi_drz.py (28/12)
+    // règle suivie sur le papier depuis le 28/12 : courses de 14 partants et plus, Multi en 4 avec les 4 premiers de cette liste
     let vHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">Verts · indisponible (pas de répartition du Multi)</span></div>`;
     try {
       const chV = mdzChances(R, Mod).filter(o => o.pub != null), rtV = o => o.mod / Math.max(o.pub, 0.01);
       if (chV.length >= 6) {
-        const v6 = chV.slice().sort((a, b) => (b.mod - a.mod) || (a.n - b.n)).slice(0, 8).sort((a, b) => (rtV(b) - rtV(a)) || (a.n - b.n)).slice(0, 6);
-        vHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">Verts · les 6 plus verts parmi les 8 plus hauts « modèle », dans l'ordre (modèle ÷ public)</span>`
-          + `<div style="font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;margin-top:1px">${v6.map((o, i) => `<span style="white-space:nowrap">${i < 4 ? `<b>${o.n}</b>` : o.n} <span style="color:${rtV(o) >= 1.2 ? 'var(--green)' : 'var(--text-dim)'}">(×${fmt2(rtV(o))})</span></span>`).join('<span style="color:var(--text-dim)"> - </span>')}</div>`
-          + `<div class="pp-q" style="font-size:8px;line-height:1.4">en gras : les 4 du ticket Multi en 4 (piste à l'essai, suivie sur le papier) · les 6 : le ticket en 6 le moins perdant, mais perdant (≈ −16 % sur 14 mois)</div></div>`;
+        const v6 = chV.slice().sort((a, b) => (b.mod - a.mod) || (a.n - b.n)).slice(0, 10).sort((a, b) => (rtV(b) - rtV(a)) || (a.n - b.n)).slice(0, 6);
+        const g4 = !!(mu && mu.pari === 'MULTI');      // la règle en 4 ne vaut que pour les courses de 14 partants et plus
+        vHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">Verts · les 6 plus verts parmi les 10 plus hauts « modèle », dans l'ordre (modèle ÷ public)</span>`
+          + `<div style="font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;margin-top:1px">${v6.map((o, i) => `<span style="white-space:nowrap">${g4 && i < 4 ? `<b>${o.n}</b>` : o.n} <span style="color:${rtV(o) >= 1.2 ? 'var(--green)' : 'var(--text-dim)'}">(×${fmt2(rtV(o))})</span></span>`).join('<span style="color:var(--text-dim)"> - </span>')}</div>`
+          + `<div class="pp-q" style="font-size:8px;line-height:1.4">${g4 ? "en gras : les 4 du ticket Multi en 4 (règle suivie sur le papier depuis le 28/12, courses de 14 partants et plus) · " : "Mini Multi : pas de règle en 4 (rien de régulier dans le test) · "}les 6 : ticket en 6, perdant (≈ −20 % sur 14 mois)</div></div>`;
       }
     } catch (e) {}
     let cHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border);display:flex;flex-wrap:wrap;column-gap:8px;align-items:baseline"><span class="pp-q" style="font-size:9px">Conseil · ${rkC.length || 10} premiers</span>`

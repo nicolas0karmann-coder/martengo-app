@@ -5665,6 +5665,17 @@ function _mdzRendu(kFocus, V = 'mdz') {
     const ntC = E.nts[k], partC = new Set(Object.keys(en.inp.cit || {}).map(Number));
     const rkC = ntC && ntC.chevaux ? ntC.chevaux.filter(h => h.numero != null && h.note_pmu != null && (!partC.size || partC.has(Number(h.numero))))
       .sort((a, b) => (b.note_pmu !== a.note_pmu) ? b.note_pmu - a.note_pmu : (b.proba_pmu || 0) - (a.proba_pmu || 0)).slice(0, 10).map(h => Number(h.numero)) : [];
+    // les 6 plus verts parmi les 8 plus hauts « modèle », dans l'ordre (modèle ÷ public), comme la partie 8 de multi_drz.py (28/12)
+    let vHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">Verts · indisponible (pas de répartition du Multi)</span></div>`;
+    try {
+      const chV = mdzChances(R, Mod).filter(o => o.pub != null), rtV = o => o.mod / Math.max(o.pub, 0.01);
+      if (chV.length >= 6) {
+        const v6 = chV.slice().sort((a, b) => (b.mod - a.mod) || (a.n - b.n)).slice(0, 8).sort((a, b) => (rtV(b) - rtV(a)) || (a.n - b.n)).slice(0, 6);
+        vHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border)"><span class="pp-q" style="font-size:9px">Verts · les 6 plus verts parmi les 8 plus hauts « modèle », dans l'ordre (modèle ÷ public)</span>`
+          + `<div style="font-family:'Space Mono',monospace;font-size:10px;line-height:1.7;margin-top:1px">${v6.map((o, i) => `<span style="white-space:nowrap">${i < 4 ? `<b>${o.n}</b>` : o.n} <span style="color:${rtV(o) >= 1.2 ? 'var(--green)' : 'var(--text-dim)'}">(×${fmt2(rtV(o))})</span></span>`).join('<span style="color:var(--text-dim)"> - </span>')}</div>`
+          + `<div class="pp-q" style="font-size:8px;line-height:1.4">en gras : les 4 du ticket Multi en 4 (piste à l'essai, suivie sur le papier) · les 6 : le ticket en 6 le moins perdant, mais perdant (≈ −16 % sur 14 mois)</div></div>`;
+      }
+    } catch (e) {}
     let cHtml = `<div style="padding:5px 10px;border-top:1px dashed var(--border);display:flex;flex-wrap:wrap;column-gap:8px;align-items:baseline"><span class="pp-q" style="font-size:9px">Conseil · ${rkC.length || 10} premiers</span>`
       + `<span style="font-family:'Space Mono',monospace;font-size:11px;white-space:nowrap">${rkC.length ? `<b>${rkC.join('-')}</b>` : '<span class="pp-q" style="font-size:9px">indisponible</span>'}</span></div>`;
     if (V === 'mdzp' && !co.etr) {     // onglet Multi plat, courses françaises : classement ELO (même tri que l'onglet ELO PLAT) avec la valeur, à la place du Conseil
@@ -5675,7 +5686,7 @@ function _mdzRendu(kFocus, V = 'mdz') {
     const M = E.mas[k], maj = E.tmul[k] ? hhmm(E.tmul[k]) : '–';
     const info = `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">${en.partants} partants · masse du ${typ} ${eur(en.T)} · gagnant ${eur(M.tot_g)} · répartition relevée à ${maj}${R.complet ? '' : ' · formules en 5-7 pas encore publiées'}${recharger}</div>`;
     cartes.push({ co, parti, html: `<div class="pp-card" id="${V}-${k}"${suivre ? ' style="border-left-color:var(--green)"' : ''}><div class="pp-card-top">${head}<span style="margin-left:auto;font-family:'Space Mono',monospace;font-size:10px;color:${suivre ? 'var(--green)' : 'var(--text-dim)'}">${suivre ? 'À SUIVRE' : 'PASSER'}</span></div>`
-      + titre + `<div style="padding:2px 0 4px">${lignes.join('')}</div>${tHtml}${cHtml}${info}</div>` });
+      + titre + `<div style="padding:2px 0 4px">${lignes.join('')}</div>${tHtml}${vHtml}${cHtml}${info}</div>` });
   });
   const hk = x => /^\d\d:\d\d$/.test(x.co.heure || '') ? x.co.heure : '99:99';
   cartes.sort((a, b) => hk(a).localeCompare(hk(b)) || a.co.r - b.co.r || a.co.c - b.co.c); aJouer.sort((a, b) => hk(a).localeCompare(hk(b)));

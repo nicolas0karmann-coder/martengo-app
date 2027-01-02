@@ -5476,7 +5476,7 @@ const MDZ_FICHIER = 'modele_multi_drz.json';
 const _mdzV = { mdz: { E: null, ok: false }, mdzp: { E: null, ok: false }, mdzpe: { E: null, ok: false }, mdzg: { E: null, ok: false }, mdzs: { E: null, ok: false } };   // + « mdzs » : SG Go (01/01)
 // SG GO (01/01/2027) : simple gagnant, 2 € sur chaque cheval « vert » (modèle ≥ 1,2 × public du Multi, public ≥ 1 %) dont la cote est ≥ SG_SEUIL.
 // Cote = part rendue aux joueurs (87,5 %, mesurée sur les vrais rapports) × masse du simple gagnant ÷ mises sur le cheval. Suivi sur le papier (multi_drz.py, partie 16 : +10 % pas sûr).
-const SG_SEUIL = 5, SG_TRJ = 0.875;   // + « mdzg » : Multi go (30/12)   // + « mdzpe » : plat à l'étranger seul (28/12)
+const SG_SEUIL = 5, SG_TRJ = 0.875, SG_TOP = 10;   // 02/01 : SG_TOP = on ne joue que les verts parmi les 10 plus hauts « modèle » (même bénéfice, 13 % de paris en moins : partie 17)   // + « mdzg » : Multi go (30/12)   // + « mdzpe » : plat à l'étranger seul (28/12)
    // vue « mdz » : toutes les courses · « mdzp » : plat seul (onglet Multi plat, 25/12)
 let _mdzMod = null, _mdzModErr = '', _mdzPlace = null;
 async function _mdzModele() {
@@ -5705,22 +5705,22 @@ function _mdzRendu(kFocus, V = 'mdz') {
         + `<div class="pp-q" style="padding:4px 10px 6px;font-size:9px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border)">${en.partants} partants · répartition relevée à ${maj0}${recharger}</div></div>` });
       return;
     }
-    if (V === 'mdzs') {     // 01/01 : SG GO — simple gagnant sur tous les chevaux verts dont la cote est ≥ SG_SEUIL
+    if (V === 'mdzs') {     // 01/01 : SG GO — simple gagnant sur les chevaux verts dont la cote est ≥ SG_SEUIL ; 02/01 : seulement les verts parmi les SG_TOP plus hauts « modèle »
       let V1 = [];
       try {
         const mgS = en.inp.masses.mises_g || {}, tgS = Number(en.inp.masses.tot_g) || 0;
-        V1 = mdzChances(R, Mod).filter(o => o.pub != null && o.pub >= 0.01 && o.mod >= 1.2 * o.pub).map(o => {
+        V1 = mdzChances(R, Mod).map((o, i) => ({ ...o, rk: i + 1 })).filter(o => o.pub != null && o.pub >= 0.01 && o.mod >= 1.2 * o.pub).map(o => {   // mdzChances est trié par « modèle » : rk = rang
           const m_ = Number(mgS[o.n] != null ? mgS[o.n] : mgS[String(o.n)]) || 0;
-          return { n: o.n, r: o.mod / o.pub, cote: m_ > 0 && tgS > 0 ? Math.max(1.1, SG_TRJ * tgS / m_) : null };
+          return { n: o.n, r: o.mod / o.pub, t10: o.rk <= SG_TOP, cote: m_ > 0 && tgS > 0 ? Math.max(1.1, SG_TRJ * tgS / m_) : null };
         });
       } catch (e) {}
-      const okC = o => o.cote != null && o.cote >= SG_SEUIL, jouer = V1.filter(okC).sort((a, b) => a.n - b.n), autres = V1.filter(o => !okC(o)).sort((a, b) => a.n - b.n);
+      const okC = o => o.t10 && o.cote != null && o.cote >= SG_SEUIL, jouer = V1.filter(okC).sort((a, b) => a.n - b.n), autres = V1.filter(o => !okC(o)).sort((a, b) => a.n - b.n);
       const go = jouer.length > 0;
       const verd = go ? `<span style="font-family:'Space Mono',monospace;font-size:11px;font-weight:700;color:var(--green)">JOUER ${jouer.length}</span>` : `<span style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-dim)">PASSER</span>`;
       const corps = `<div style="padding:8px 10px 4px">`
-        + `<div class="pp-q" style="font-size:9px">${go ? `à jouer en <b style="color:var(--green)">simple gagnant</b>, <b>2 €</b> par cheval (${eur(2 * jouer.length)} en tout) · numéro (cote)` : V1.length ? `aucun cheval vert à cote ≥ ${SG_SEUIL} : ne pas jouer` : 'aucun cheval vert dans cette course : ne pas jouer'}</div>`
+        + `<div class="pp-q" style="font-size:9px">${go ? `à jouer en <b style="color:var(--green)">simple gagnant</b>, <b>2 €</b> par cheval (${eur(2 * jouer.length)} en tout) · numéro (cote)` : V1.length ? `aucun cheval vert à cote ≥ ${SG_SEUIL} parmi les ${SG_TOP} plus hauts « modèle » : ne pas jouer` : 'aucun cheval vert dans cette course : ne pas jouer'}</div>`
         + (go ? `<div style="font-family:'Space Mono',monospace;font-size:15px;font-weight:700;margin:4px 0;line-height:1.7">${jouer.map(o => `<span style="white-space:nowrap">${o.n} <span style="font-size:11px;color:var(--text-mid)">(${fc1(o.cote)})</span></span>`).join('<span style="color:var(--text-dim)"> · </span>')}</div>` : '')
-        + (autres.length ? `<div class="pp-q" style="font-size:9px;margin-top:2px">autres verts, cote &lt; ${SG_SEUIL} (ne pas jouer) : ${autres.map(o => `${o.n} (${fc1(o.cote)})`).join(' · ')}</div>` : '')
+        + (autres.length ? `<div class="pp-q" style="font-size:9px;margin-top:2px">autres verts, cote &lt; ${SG_SEUIL} ou hors des ${SG_TOP} (ne pas jouer) : ${autres.map(o => `${o.n} (${fc1(o.cote)}${o.t10 ? '' : ', hors des ' + SG_TOP})`).join(' · ')}</div>` : '')
         + `</div>`;
       const majS = E.tmas[k] ? hhmm(E.tmas[k]) : '–';
       if (go && !parti) aJouer.push({ k, co, tD, sg: true, jouer });
@@ -5851,10 +5851,10 @@ function _mdzRendu(kFocus, V = 'mdz') {
   const sansHtml = V === 'mdzpe' && ((E.sans || []).length || (E.nrep || []).length)      // 28/12 : dire pourquoi une course de plat étrangère n'apparaît pas
     ? `<div class="pp-q" style="padding:6px 14px;font-size:9px;line-height:1.5;border-bottom:1px solid var(--border);background:var(--bg2)">${E.sans.length ? `Plat à l'étranger <b>sans Multi proposé par le PMU</b> aujourd'hui : ${lstS(E.sans)} — cartes « PRÉDICTION » (chances du modèle seulement)` : ''}${E.nrep.length ? `${E.sans.length ? '<br>' : ''}<b>Le PMU n'a pas répondu</b> pour : ${lstS(E.nrep)} — recharge l'onglet un peu plus tard` : ''}</div>` : '';
   const bandeauG = `<div style="padding:6px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.5">👁️ <b>Suivi sur le papier</b> · règle « Multi go » : un Multi en 4 à 3 € avec les 4 plus verts parmi les 10 plus hauts « modèle », seulement si leur rendement estimé ≥ 1,00 · <b>attelé et plat France</b></div>`;
-  const bandeauS = `<div style="padding:6px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.5">👁️ <b>Suivi sur le papier</b> · règle « SG Go » : en <b>simple gagnant</b>, 2 € sur chaque cheval vert (modèle ≥ 1,2 × public du Multi) dont la cote est ≥ ${SG_SEUIL} · toutes les courses avec un Multi · <b>pas encore prouvée</b></div>`;
+  const bandeauS = `<div style="padding:6px 14px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:10px;color:var(--text-mid);line-height:1.5">👁️ <b>Suivi sur le papier</b> · règle « SG Go » : en <b>simple gagnant</b>, 2 € sur chaque cheval vert (modèle ≥ 1,2 × public du Multi) parmi les ${SG_TOP} plus hauts « modèle », dont la cote est ≥ ${SG_SEUIL} · toutes les courses avec un Multi · <b>pas encore prouvée</b></div>`;
   const infoS = `<b>Comment jouer</b> : 1) juste avant le départ, appuie sur ↺ mises de la course (ou ↺ Actualiser toutes) ; 2) si la carte dit <b>JOUER</b>, joue au PMU en <b>simple gagnant</b> 2 € sur chacun des numéros affichés (la cote est entre parenthèses) ; 3) sinon, passe la course.<br><br>`
-    + `<b>La règle</b> : un cheval est « vert » quand le modèle lui donne au moins 1,2 fois plus de chances de finir dans les 4 que le public du Multi (les mêmes verts que les onglets Multi). On joue <b>tous les verts</b> de la course dont la <b>cote est de ${SG_SEUIL} ou plus</b>. La cote est calculée d'après les mises du simple gagnant (87,5 % de la masse rendue aux gagnants, mesuré sur les vrais rapports) : elle peut différer un peu de celle du PMU.<br><br>`
-    + `<b>Ce qu'elle a fait</b> sur 14 mois (multi_drz.py, partie 16, cotes finales) : +3 % puis +16 % sur les deux moitiés, +16 % à l'aveugle, +10 % en tout sur 7 940 paris. <b>Mais ce n'est pas sûr</b> : 84 combinaisons ont été essayées, et même la meilleure reste explicable par le hasard (1,9 marge d'erreur). Environ 16 à 19 paris par jour ; gagnant environ 1 fois sur 10.<br><br>`
+    + `<b>La règle</b> : un cheval est « vert » quand le modèle lui donne au moins 1,2 fois plus de chances de finir dans les 4 que le public du Multi (les mêmes verts que les onglets Multi). On joue les verts de la course qui sont <b>parmi les ${SG_TOP} plus hauts « modèle »</b> et dont la <b>cote est de ${SG_SEUIL} ou plus</b>. Le filtre des ${SG_TOP} écarte des outsiders à toute petite chance (cote vers 60) : sur le passé, ils finissaient à l'équilibre (−6 € sur 1 043 paris), donc même bénéfice avec 13 % de paris en moins. La cote est calculée d'après les mises du simple gagnant (87,5 % de la masse rendue aux gagnants, mesuré sur les vrais rapports) : elle peut différer un peu de celle du PMU.<br><br>`
+    + `<b>Ce qu'elle a fait</b> sur 14 mois (multi_drz.py, partie 16, cotes finales) : +3 % puis +16 % sur les deux moitiés, +16 % à l'aveugle, +10 % en tout sur 7 940 paris ; avec le filtre des ${SG_TOP} : +12 % sur 6 897 paris, même bénéfice (+1 649 € au lieu de +1 643 €). <b>Mais ce n'est pas sûr</b> : 84 combinaisons ont été essayées, et même la meilleure reste explicable par le hasard (1,9 marge d'erreur). Environ 14 à 17 paris par jour ; gagnant environ 1 fois sur 10.<br><br>`
     + `<b>À savoir</b> : la cote bouge jusqu'au départ (les outsiders s'allongent souvent à la fin). Le test utilisait la cote finale : un cheval affiché un peu sous ${SG_SEUIL} à 1 min peut finir au-dessus. Suivi sur le papier, jugé à la mi-janvier sur les relevés (mises prises à l'heure où tu joues), avec Multi go.`;
   const infoG = `<b>Comment jouer</b> : 1) entre 10 min et le départ, appuie sur ↺ mises de la course (ou ↺ Actualiser toutes) ; 2) si la carte dit <b>JOUER</b>, joue au PMU <b>un seul ticket</b> Multi en 4 (Mini Multi en 4 pour 10 à 13 partants) à 3 € avec les 4 numéros affichés ; 3) sinon, passe la course.<br><br>`
     + `<b>La règle</b> : parmi les 10 chevaux qui ont le plus de chances de finir dans les 4 selon le modèle, les 4 que le public du Multi joue le moins par rapport à leur chance (« les plus verts ») ; on ne les joue que si le modèle estime que leur combinaison rend au moins 1 € pour 1 € joué (rendement estimé ≥ 1,00).<br><br>`
